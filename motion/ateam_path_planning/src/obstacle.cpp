@@ -86,6 +86,9 @@ ateam_geometry::AnyShape Obstacle::ShapeAtT(const double t) const
   if(const auto trajectory = std::get_if<ObstacleTrajectory>(&expected_motion);
     trajectory != nullptr)
   {
+    if (trajectory->points.empty()) {
+      return shape;
+    }
     const auto index = static_cast<size_t>(t / trajectory->time_step);
     if (index >= trajectory->points.size() - 1) {
       displacement = trajectory->points.back() - trajectory->points.front();

@@ -274,6 +274,13 @@ void PathPlanner::DrawTrajectory(
   }
   const auto & path = result->path;
   const auto points = path.ToPoints(kTimeStep);
+  if(points.empty()) {
+    for(const auto * item : {"transition", "done", "colliding", "checked", "unchecked"}) {
+      overlays.clearItem(name_prefix + item);
+    }
+    overlays.drawLine(name_prefix + "truncated", {robot.pos, target}, "LightPink");
+    return;
+  }
   auto points_iter = points.begin();
 
   if(path.GetSegmentCount() > 1) {
@@ -307,13 +314,18 @@ void PathPlanner::DrawTrajectory(
     collision_stats.new_collision_start_time.value() > elapsed + kTimeStep)
   {
     const auto collision_time = collision_stats.new_collision_start_time.value() - elapsed;
-    const auto collision_point_count = static_cast<ptrdiff_t>(collision_time / kTimeStep);
+    const auto collision_point_count = std::clamp(
+      static_cast<ptrdiff_t>(collision_time / kTimeStep), ptrdiff_t{0},
+      std::distance(points_iter, points.end()));
     overlays.drawLine(name_prefix + "colliding",
         std::vector<ateam_geometry::Point>(points_iter, points_iter + collision_point_count),
         "Yellow");
-    points_iter += collision_point_count - 1;
+    if(collision_point_count > 0) {
+      points_iter += collision_point_count - 1;
+    }
 
-    const auto remaining_checked_point_count = checked_point_count - collision_point_count;
+    const auto remaining_checked_point_count = std::min(
+      checked_point_count - collision_point_count, std::distance(points_iter, points.end()));
     if(remaining_checked_point_count > 0) {
       overlays.drawLine(name_prefix + "checked",
         std::vector<ateam_geometry::Point>(points_iter,
@@ -325,7 +337,9 @@ void PathPlanner::DrawTrajectory(
     overlays.drawLine(name_prefix + "checked",
         std::vector<ateam_geometry::Point>(points_iter, points_iter + checked_point_count),
         "Purple");
-    points_iter += checked_point_count - 1;
+    if(checked_point_count > 0) {
+      points_iter += checked_point_count - 1;
+    }
   }
 
   if(points_iter != points.end()) {
