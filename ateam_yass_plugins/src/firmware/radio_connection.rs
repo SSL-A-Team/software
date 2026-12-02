@@ -146,7 +146,6 @@ impl RadioConnection {
                 },
             },
         };
-        println!("Sending discovery packet");
         self.send_packet::<HelloRequest, _>(packet, "224.4.20.69:42069")
     }
 
