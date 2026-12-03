@@ -9,6 +9,6 @@ echo "Installing APT dependencies..."
 sudo apt update
 sudo apt upgrade -y
 
-sudo apt install -y python3-colcon-cargo python3-clang python3-pip net-tools
+sudo apt install -y python3-clang net-tools
 
 echo "APT dependencies installed."
