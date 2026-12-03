@@ -31,5 +31,6 @@ $SCRIPT_DIR/dep_scripts/pip.bash
 $SCRIPT_DIR/ateam_ui/install_deps.sh
 
 if [ "$INSTALL_SIM" = "true" ]; then
-    # TODO(barulicm): Create installation script for yass when apt repo is ready
+  # TODO(barulicm): Create installation script for yass when apt repo is ready
+  echo "No automatic sim installation at this time."
 fi
