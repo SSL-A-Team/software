@@ -4,6 +4,6 @@ set -e
 
 echo "Installing pip dependencies..."
 
-pip install --user --break-system-packages colcon-ros-cargo
+python3 -m pip install --user --break-system-packages colcon-ros-cargo
 
 echo "pip dependencies installed."
