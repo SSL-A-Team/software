@@ -1,0 +1,4 @@
+<launch>
+  <arg name="headless" default="true"/>
+  <executable cmd="$(if $(var headless) yass_headless yass) -c $(find-pkg-share ateam_bringup)/config/yass_config.yaml" output="screen" respawn="true"/>
+</launch>

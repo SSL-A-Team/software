@@ -68,51 +68,9 @@
 
 ## Running In Simulation
 
-Our software can be run against [the ER-Force Framework simulator](https://github.com/robotics-erlangen/framework). These instructions should work to get everything set up and running in simulation.
+Our software can be run against [the yass simulator](https://github.com/SSL-A-Team/yass). These instructions should work to get everything set up and running in simulation.
 
-### Install ER-Force Simulator
-
-1. Clone the framework repository
-
-   ```bash
-   git clone https://github.com/robotics-erlangen/framework.git
-   ```
-
-1. Install dependencies
-
-   ```bash
-   sudo apt install cmake protobuf-compiler libprotobuf-dev qt6-base-dev libqt6opengl6-dev g++ libusb-1.0-0-dev libsdl2-dev libqt6svg6-dev libssl-dev libglu1-mesa-dev
-   ```
-
-1. Build simulator
-
-   ```bash
-   cd framework
-   mkdir build
-   cd build
-   cmake ..
-   cmake --build . --target project_bullet simulator-cli
-   ```
-
-1. Setup environment
-   
-   For our launch utilities to know where to find the simulator-cli executable, you'll need to configure your environment in one of two ways.
-
-   - _(Recommended)_ Set `SIMULATORCLI_PATH` to the full path to the simluator-cli executable.
-
-      ```bash
-      # Example assuming you cloned into your home directory
-      echo $'export SIMULATORCLI_PATH=~/framework/build/bin/simulator-cli\n' >> ~/.bashrc
-      source ~/.bashrc
-      ```
-
-   - Add framework/build/bin/ to your `PATH` environment variable such that running `simulator-cli` from any directory correctly starts the simulator.
-
-      ```bash
-      # Example assuming you cloned into your home directory
-      echo $'export PATH=$PATH:~/framework/build/bin/simulator-cli\n' >> ~/.bashrc
-      source ~/.bashrc
-      ```
+Installation instructions for yass are available in the yass [readme](https://github.com/SSL-A-Team/yass/blob/main/README.md).
 
 ### Starting Simulation Stack
 
