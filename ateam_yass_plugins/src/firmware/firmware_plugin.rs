@@ -84,7 +84,8 @@ impl FirmwarePlugin {
         }
         if should_send_feedback {
             let mode = self.motion_controllers[robot.id as usize].get_radio_body_control_mode();
-            let control_telemetry = self.motion_controllers[robot.id as usize].get_radio_control_feedback();
+            let control_telemetry =
+                self.motion_controllers[robot.id as usize].get_radio_control_feedback();
             if let Err(e) = conn.send_feedback(&robot, mode, control_telemetry) {
                 eprintln!("Error sending feedback: {e}");
             }

@@ -1,6 +1,5 @@
 use std::{path::Path, process::Command};
 
-
 fn resolve_submodule_git_dir(submodule_path: &Path) -> Option<std::path::PathBuf> {
     let output = Command::new("git")
         .args(["rev-parse", "--git-dir"])
@@ -52,7 +51,8 @@ fn check_git_status(path: &Path) -> (String, bool) {
 
 fn main() {
     let crate_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    let submodule_path = Path::new(&crate_dir).join("../radio/ateam_software_communication/software-communication");
+    let submodule_path =
+        Path::new(&crate_dir).join("../radio/ateam_software_communication/software-communication");
     let (comms_sha, comms_dirty) = check_git_status(&submodule_path);
     println!("cargo:rustc-env=COMMS_GIT_SHA={comms_sha}");
     println!("cargo:rustc-env=COMMS_GIT_DIRTY={comms_dirty}");

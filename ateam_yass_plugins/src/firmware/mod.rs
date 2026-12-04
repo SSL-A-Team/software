@@ -1,7 +1,7 @@
 mod firmware_config;
 mod firmware_plugin;
-mod radio_connection;
 mod motion_controller;
+mod radio_connection;
 
 use firmware_config::parse_config;
 use firmware_plugin::FirmwarePlugin;

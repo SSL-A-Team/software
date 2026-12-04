@@ -1,5 +1,6 @@
 use ateam_common_packets::bindings::{
-    BasicControl, BodyControlMode, BodyControlTelemetry, LocalVelocityCommand, LocalVelocityTelemetry,
+    BasicControl, BodyControlMode, BodyControlTelemetry, LocalVelocityCommand,
+    LocalVelocityTelemetry,
 };
 use yass_corelib::RobotCommand;
 
@@ -47,7 +48,7 @@ impl MotionController {
                         theta: cmd.local_omega,
                     };
                     self.telemetry.local_vel = LocalVelocityTelemetry::default();
-                },
+                }
                 _ => {
                     command_out.motion_command = yass_corelib::MotionCommand::Off;
                 }

@@ -1,5 +1,6 @@
 use ateam_common_packets::bindings::{
-    BasicControl, BasicTelemetry, BodyControlMode, BodyControlTelemetry, CommandCode, HelloRequest, HelloResponse, RadioData, RadioHeader, RadioPacket,
+    BasicControl, BasicTelemetry, BodyControlMode, BodyControlTelemetry, CommandCode, HelloRequest,
+    HelloResponse, RadioData, RadioHeader, RadioPacket,
 };
 use std::{
     io::ErrorKind,
@@ -149,7 +150,12 @@ impl RadioConnection {
         self.send_packet::<HelloRequest, _>(packet, "224.4.20.69:42069")
     }
 
-    pub fn send_feedback(&mut self, sim_bot: &Robot, body_control_mode: BodyControlMode::Type, body_control_telemetry: BodyControlTelemetry) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn send_feedback(
+        &mut self,
+        sim_bot: &Robot,
+        body_control_mode: BodyControlMode::Type,
+        body_control_telemetry: BodyControlTelemetry,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(bridge_addr) = self.bridge_addr else {
             return Ok(());
         };
