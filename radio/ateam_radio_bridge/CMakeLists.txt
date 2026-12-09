@@ -12,6 +12,7 @@ find_package(ateam_radio_msgs REQUIRED)
 find_package(ateam_msgs REQUIRED)
 find_package(ateam_common REQUIRED)
 find_package(ateam_software_communication REQUIRED)
+find_package(ssl_league_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED
@@ -30,6 +31,7 @@ ament_target_dependencies(${PROJECT_NAME}
   ateam_msgs
   ateam_common
   ateam_software_communication
+  ssl_league_msgs
   tf2_geometry_msgs
 )
 rclcpp_components_register_node(
