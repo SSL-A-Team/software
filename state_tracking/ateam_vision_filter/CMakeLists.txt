@@ -20,16 +20,8 @@ find_package(Boost REQUIRED)
 find_package(angles REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED
-  src/filters/interacting_multiple_model_filter.cpp
-  src/filters/kalman_filter.cpp
-  src/filters/multiple_hypothesis_tracker.cpp
-  src/generators/generator_util.cpp
-  src/generators/model_input_generator.cpp
-  src/generators/transmission_probability_generator.cpp
   src/ateam_vision_filter_node.cpp
-  src/camera.cpp
   src/message_conversions.cpp
-  src/world.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 20)
@@ -61,20 +53,6 @@ install(DIRECTORY
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
-
-  find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(${PROJECT_NAME}_test
-    test/filters/interacting_multiple_model_filter_test.cpp
-    test/filters/kalman_filter_test.cpp
-    test/filters/multiple_hypothesis_tracker_test.cpp
-    test/generators/model_input_generator_test.cpp
-    test/generators/transmission_probability_generator_test.cpp
-    test/camera_test.cpp
-    test/world_test.cpp
-  )
-  target_include_directories(${PROJECT_NAME}_test PRIVATE test src)
-  target_link_libraries(${PROJECT_NAME}_test ${PROJECT_NAME})
-  set_target_properties(${PROJECT_NAME}_test PROPERTIES CXX_STANDARD 17)
   endif()
 
 ament_package()
