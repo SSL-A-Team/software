@@ -4,3 +4,4 @@ ament_add_gmock(${PROJECT_NAME}_tests
 )
 target_link_libraries(${PROJECT_NAME}_tests ${PROJECT_NAME})
 target_include_directories(${PROJECT_NAME}_tests PRIVATE ../src)
+set_target_properties(${PROJECT_NAME}_tests PROPERTIES CXX_STANDARD 23)

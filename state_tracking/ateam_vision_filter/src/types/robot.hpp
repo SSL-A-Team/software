@@ -31,13 +31,13 @@ struct Robot
 {
   bool visible = false;
 
-  Eigen::Vector2d position;
+  Eigen::Vector2d position = Eigen::Vector2d::Zero();
   double theta = 0.0;
 
-  Eigen::Vector2d velocity;
+  Eigen::Vector2d velocity = Eigen::Vector2d::Zero();
   double omega = 0.0;
 
-  Eigen::Vector2d acceleration;
+  Eigen::Vector2d acceleration = Eigen::Vector2d::Zero();
   double alpha = 0.0;
 };
 

@@ -140,14 +140,14 @@ void Tracker::update_ball_estimate(double delta_t)
       [](const auto & s, const auto & m) {
         return (s + m.position).eval();
   });
-  const auto new_pos = pos_sum / ball_measurements_.size();
-  const auto new_vel = (new_pos - estimate_.ball.position) / delta_t;
-  const auto new_acc = (new_vel - estimate_.ball.velocity) / delta_t;
+  const auto new_pos = (pos_sum / ball_measurements_.size()).eval();
+  const auto new_vel = ((new_pos - estimate_.ball.position) / delta_t).eval();
+  const auto new_acc = ((new_vel - estimate_.ball.velocity) / delta_t).eval();
   estimate_.ball.visible = true;
   const auto alpha = params_.ball_alpha;
-  alpha_filter_update(estimate_.ball.position, new_pos.eval(), alpha);
-  alpha_filter_update(estimate_.ball.velocity, new_vel.eval(), alpha);
-  alpha_filter_update(estimate_.ball.acceleration, new_acc.eval(), alpha);
+  alpha_filter_update(estimate_.ball.position, new_pos, alpha);
+  alpha_filter_update(estimate_.ball.velocity, new_vel, alpha);
+  alpha_filter_update(estimate_.ball.acceleration, new_acc, alpha);
 }
 
 void Tracker::update_robot_estimates(double delta_t)
@@ -166,36 +166,44 @@ void Tracker::update_robot_estimate(
   const std::vector<RobotMeasurement> & measurements, double delta_t,
   Robot & estimate, std::chrono::steady_clock::time_point & last_seen)
 {
+  auto visible = true;
   if(measurements.empty()) {
-    estimate.visible = false;
-    return;
+    visible = false;
   }
   const auto now = std::chrono::steady_clock::now();
   const auto dist_between = [](const auto & a, const auto & b) {
       return (a.position - b.position).norm();
     };
-  for(auto a = 0uz; a < 15uz; ++a) {
-    for(auto b = a; b < 16uz; ++b) {
-      if(dist_between(measurements[a],
-          measurements[b]) > params_.robot_duplicate_distance_threshold)
-      {
-        estimate.visible = false;
-        return;
+  if(!measurements.empty()) {
+    for(auto a = 0uz; a < measurements.size() - 1; ++a) {
+      for(auto b = a; b < measurements.size(); ++b) {
+        if(dist_between(measurements[a],
+            measurements[b]) > params_.robot_duplicate_distance_threshold)
+        {
+          visible = false;
+        }
       }
     }
   }
+  if(!visible) {
+    if((now - last_seen) > params_.robot_expiration_time) {
+      estimate.visible = false;
+    }
+    return;
+  }
+
   const auto pos_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
       [](const auto & s, const auto & m){
         return (s + m.position).eval();
   });
-  const auto new_pos = pos_sum / measurements.size();
+  const auto new_pos = (pos_sum / measurements.size()).eval();
 
   if(estimate.visible && (new_pos - estimate.position).norm() > params_.robot_distance_threshold) {
     return;
   }
 
-  const auto new_vel = (new_pos - estimate.position) / delta_t;
-  const auto new_acc = (new_vel - estimate.velocity) / delta_t;
+  const auto new_vel = ((new_pos - estimate.position) / delta_t).eval();
+  const auto new_acc = ((new_vel - estimate.velocity) / delta_t).eval();
   const auto theta_sum = std::ranges::fold_left(measurements, 0.0,
       [](const auto & s, const auto & m){
         return  s + m.theta;
@@ -205,9 +213,9 @@ void Tracker::update_robot_estimate(
   const auto new_alpha = (new_omega - estimate.omega) / delta_t;
   estimate.visible = true;
   last_seen = now;
-  alpha_filter_update(estimate.position, new_pos.eval(), params_.robot_alpha);
-  alpha_filter_update(estimate.velocity, new_vel.eval(), params_.robot_alpha);
-  alpha_filter_update(estimate.acceleration, new_acc.eval(), params_.robot_alpha);
+  alpha_filter_update(estimate.position, new_pos, params_.robot_alpha);
+  alpha_filter_update(estimate.velocity, new_vel, params_.robot_alpha);
+  alpha_filter_update(estimate.acceleration, new_acc, params_.robot_alpha);
   alpha_filter_update(estimate.theta, new_theta, params_.robot_alpha);
   alpha_filter_update(estimate.omega, new_omega, params_.robot_alpha);
   alpha_filter_update(estimate.alpha, new_alpha, params_.robot_alpha);

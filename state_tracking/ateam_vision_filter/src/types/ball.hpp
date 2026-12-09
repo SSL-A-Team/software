@@ -31,11 +31,11 @@ struct Ball
 {
   bool visible = false;
 
-  Eigen::Vector2d position;
+  Eigen::Vector2d position = Eigen::Vector2d::Zero();
 
-  Eigen::Vector2d velocity;
+  Eigen::Vector2d velocity = Eigen::Vector2d::Zero();
 
-  Eigen::Vector2d acceleration;
+  Eigen::Vector2d acceleration = Eigen::Vector2d::Zero();
 };
 
 }  // namespace ateam_vision_filter
