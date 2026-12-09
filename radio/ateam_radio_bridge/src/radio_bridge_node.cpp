@@ -88,6 +88,8 @@ public:
     firmware_parameter_server_(*this, connections_)
   {
     declare_parameter<bool>("use_hello_source_port", false);
+    camera_switch_timeout_ns_ =
+      declare_parameter<int64_t>("vision_camera_switch_timeout_ms", 100) * 1'000'000;
     std::fill(shutdown_requested_.begin(), shutdown_requested_.end(), false);
     std::fill(reboot_requested_.begin(), reboot_requested_.end(), false);
     std::fill(connection_states_.begin(), connection_states_.end(), ConnectionState::Disconnected);
@@ -176,8 +178,11 @@ private:
     double y = 0.0;
     double theta = 0.0;
     int64_t capture_time_ns = 0;  // absolute, nanoseconds since Unix epoch
+    uint32_t camera_id = 0;  // camera currently selected for this robot
   };
   std::array<RawVisionMeasurement, 16> vision_states_;
+  // How long the selected camera must have lost a robot before switching cameras
+  int64_t camera_switch_timeout_ns_;
   std::array<bool, 16> shutdown_requested_;
   std::array<bool, 16> reboot_requested_;
   std::chrono::steady_clock::time_point last_side_change_timestamp_;
@@ -227,9 +232,10 @@ private:
 
     const std::lock_guard lock(mutex_);
 
-    // TODO(single-camera): for a multi-camera system we'll need to pick which
-    // camera streams each robot and reject spurious detections from the others.
-    // For now we forward every matching detection; later frames win.
+    // Each robot is streamed from a single camera so the robot never gets interleaved
+    // measurements from cameras with different calibration errors and latencies. Stay on
+    // the selected camera until it hasn't seen the robot for camera_switch_timeout_ns_,
+    // then switch to whichever camera sees it next.
     for (const auto & detection : vision_msg->detection) {
       const auto & robots = (team_color == ateam_common::TeamColor::Blue) ?
         detection.robots_blue : detection.robots_yellow;
@@ -257,12 +263,20 @@ private:
         }
 
         auto & vision_state = vision_states_[robot.robot_id];
+        const bool selected_camera_lost = capture_time_ns - vision_state.capture_time_ns >
+          camera_switch_timeout_ns_;
+        if (vision_state.valid && detection.camera_id != vision_state.camera_id &&
+          !selected_camera_lost)
+        {
+          continue;
+        }
         vision_state.valid = true;
         vision_state.sent = false;
         vision_state.x = x;
         vision_state.y = y;
         vision_state.theta = theta;
         vision_state.capture_time_ns = capture_time_ns;
+        vision_state.camera_id = detection.camera_id;
       }
     }
   }
