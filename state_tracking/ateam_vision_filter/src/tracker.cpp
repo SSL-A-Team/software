@@ -78,10 +78,10 @@ void Tracker::clear_measurements()
   }
 }
 
-World Tracker::calculate_world()
+World Tracker::calculate_world(double delta_t)
 {
-  update_ball_estimate();
-  update_robot_estimates();
+  update_ball_estimate(delta_t);
+  update_robot_estimates(delta_t);
   return estimate_;
 }
 
@@ -122,7 +122,7 @@ void alpha_filter_update(T & field, T value, double alpha)
   field = (value * alpha) + (field * (1.0 - alpha));
 }
 
-void Tracker::update_ball_estimate()
+void Tracker::update_ball_estimate(double delta_t)
 {
   const auto now = std::chrono::steady_clock::now();
   if(ball_measurements_.empty()) {
@@ -140,9 +140,9 @@ void Tracker::update_ball_estimate()
       [](const auto & s, const auto & m) {
         return (s + m.position).eval();
   });
-  const auto new_pos = pos_sum / ball_measurements_.size();  // TODO(barulicm): dt
-  const auto new_vel = new_pos - estimate_.ball.position;
-  const auto new_acc = new_vel - estimate_.ball.velocity;
+  const auto new_pos = pos_sum / ball_measurements_.size();
+  const auto new_vel = (new_pos - estimate_.ball.position) / delta_t;
+  const auto new_acc = (new_vel - estimate_.ball.velocity) / delta_t;
   estimate_.ball.visible = true;
   const auto alpha = params_.ball_alpha;
   alpha_filter_update(estimate_.ball.position, new_pos.eval(), alpha);
@@ -150,20 +150,20 @@ void Tracker::update_ball_estimate()
   alpha_filter_update(estimate_.ball.acceleration, new_acc.eval(), alpha);
 }
 
-void Tracker::update_robot_estimates()
+void Tracker::update_robot_estimates(double delta_t)
 {
   for(auto i = 0uz; i < estimate_.blue_robots.size(); ++i) {
-    update_robot_estimate(blue_measurements_[i], estimate_.blue_robots[i],
+    update_robot_estimate(blue_measurements_[i], delta_t, estimate_.blue_robots[i],
         blue_bots_last_seen_times_[i]);
   }
   for(auto i = 0uz; i < estimate_.yellow_robots.size(); ++i) {
-    update_robot_estimate(yellow_measurements_[i], estimate_.yellow_robots[i],
+    update_robot_estimate(yellow_measurements_[i], delta_t, estimate_.yellow_robots[i],
         yellow_bots_last_seen_times_[i]);
   }
 }
 
 void Tracker::update_robot_estimate(
-  const std::vector<RobotMeasurement> & measurements,
+  const std::vector<RobotMeasurement> & measurements, double delta_t,
   Robot & estimate, std::chrono::steady_clock::time_point & last_seen)
 {
   if(measurements.empty()) {
@@ -194,15 +194,15 @@ void Tracker::update_robot_estimate(
     return;
   }
 
-  const auto new_vel = (new_pos - estimate.position);  // TODO(barulicm): dt
-  const auto new_acc = (new_vel - estimate.velocity);
+  const auto new_vel = (new_pos - estimate.position) / delta_t;
+  const auto new_acc = (new_vel - estimate.velocity) / delta_t;
   const auto theta_sum = std::ranges::fold_left(measurements, 0.0,
       [](const auto & s, const auto & m){
         return  s + m.theta;
   });
   const auto new_theta = theta_sum / measurements.size();
-  const auto new_omega = (new_theta - estimate.theta);
-  const auto new_alpha = (new_omega - estimate.omega);
+  const auto new_omega = (new_theta - estimate.theta) / delta_t;
+  const auto new_alpha = (new_omega - estimate.omega) / delta_t;
   estimate.visible = true;
   last_seen = now;
   alpha_filter_update(estimate.position, new_pos.eval(), params_.robot_alpha);

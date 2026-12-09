@@ -43,6 +43,7 @@ class VisionFilterNode : public rclcpp::Node
 public:
   explicit VisionFilterNode(const rclcpp::NodeOptions & options)
   : rclcpp::Node("ateam_vision_filter", options),
+    last_pub_time_(std::chrono::steady_clock::now()),
     tracker_(*this),
     publisher_(*this)
   {
@@ -69,9 +70,10 @@ private:
     ateam_msgs::msg::FieldInfo::TEAM_SIDE_NEG;
   ateam_msgs::msg::FieldInfo::_ignore_side_type ignored_side_ =
     ateam_msgs::msg::FieldInfo::IGNORE_SIDE_NONE;
+  std::chrono::steady_clock::time_point last_pub_time_;
   Tracker tracker_;
-  rclcpp::TimerBase::SharedPtr timer_;
   Publisher publisher_;
+  rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr ssl_vision_subscription_;
   rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr ssl_vision_subs_;
   rclcpp::Subscription<ateam_msgs::msg::FieldInfo>::SharedPtr field_subscription_;
@@ -101,9 +103,13 @@ private:
 
   void timer_callback()
   {
-    const auto world = tracker_.calculate_world();
+    const auto now = std::chrono::steady_clock::now();
+    const auto delta_t = std::chrono::duration_cast<std::chrono::duration<double>>(now -
+        last_pub_time_).count();
+    const auto world = tracker_.calculate_world(delta_t);
     publisher_.publish(world);
     tracker_.clear_measurements();
+    last_pub_time_ = now;
   }
 };
 }  // namespace ateam_vision_filter

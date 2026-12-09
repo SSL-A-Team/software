@@ -59,7 +59,7 @@ public:
 
   void clear_measurements();
 
-  World calculate_world();
+  World calculate_world(double delta_t);
 
 private:
   TrackerParameters params_;
@@ -73,11 +73,11 @@ private:
 
   void remove_measurements_by_cam_id(const uint32_t id);
   void add_ball_measurements(const std::vector<BallMeasurement> & measurements);
-  void update_ball_estimate();
-  void update_robot_estimates();
+  void update_ball_estimate(double delta_t);
+  void update_robot_estimates(double delta_t);
   void update_robot_estimate(
-    const std::vector<RobotMeasurement> & measurements, Robot & estimate,
-    std::chrono::steady_clock::time_point & last_seen);
+    const std::vector<RobotMeasurement> & measurements, double delta_t,
+    Robot & estimate, std::chrono::steady_clock::time_point & last_seen);
 };
 
 }  // namespace ateam_vision_filter
