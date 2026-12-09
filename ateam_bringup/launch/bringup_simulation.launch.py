@@ -119,6 +119,7 @@ def generate_launch_description():
             name='radio_bridge',
             parameters=[{
                 'net_interface_address': '127.0.0.1',
+                'use_hello_source_port': True,
                 'gc_team_name': LaunchConfiguration('team_name')
             }],
             respawn=True,
