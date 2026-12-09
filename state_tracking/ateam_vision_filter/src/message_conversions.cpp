@@ -76,18 +76,27 @@ ateam_msgs::msg::VisionStateRobot toMsg(const Robot & robot)
 MeasurementFrame fromMsg(const ssl_league_msgs::msg::VisionDetectionFrame & ros_msg)
 {
   MeasurementFrame cameraFrame;
+  const auto capture_time = ros_msg.t_capture.sec + (1e-9 * ros_msg.t_capture.nanosec);
+  cameraFrame.camera_id = ros_msg.camera_id;
+  cameraFrame.capture_time = capture_time;
   for (const auto & ball_detection : ros_msg.balls) {
     cameraFrame.ball.push_back(fromMsg(ball_detection));
+    cameraFrame.ball.back().camera_id = ros_msg.camera_id;
+    cameraFrame.ball.back().capture_time = capture_time;
   }
 
   for (const auto & yellow_robot_detection : ros_msg.robots_yellow) {
     std::size_t robot_id = yellow_robot_detection.robot_id;
     cameraFrame.yellow_robots.at(robot_id).push_back(fromMsg(yellow_robot_detection));
+    cameraFrame.yellow_robots.at(robot_id).back().camera_id = ros_msg.camera_id;
+    cameraFrame.yellow_robots.at(robot_id).back().capture_time = capture_time;
   }
 
   for (const auto & blue_robot_detection : ros_msg.robots_blue) {
     std::size_t robot_id = blue_robot_detection.robot_id;
     cameraFrame.blue_robots.at(robot_id).push_back(fromMsg(blue_robot_detection));
+    cameraFrame.blue_robots.at(robot_id).back().camera_id = ros_msg.camera_id;
+    cameraFrame.blue_robots.at(robot_id).back().capture_time = capture_time;
   }
 
   return cameraFrame;
