@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -32,6 +32,8 @@
 #include <rclcpp_components/register_node_macro.hpp>
 
 #include "message_conversions.hpp"
+#include "publisher.hpp"
+#include "tracker.hpp"
 
 namespace ateam_vision_filter
 {
@@ -40,27 +42,10 @@ class VisionFilterNode : public rclcpp::Node
 {
 public:
   explicit VisionFilterNode(const rclcpp::NodeOptions & options)
-  : rclcpp::Node("ateam_vision_filter", options)
+  : rclcpp::Node("ateam_vision_filter", options),
+    tracker_(*this),
+    publisher_(*this)
   {
-    ball_publisher_ = create_publisher<ateam_msgs::msg::VisionStateBall>(
-      std::string(Topics::kBall),
-      rclcpp::SystemDefaultsQoS());
-
-    ateam_common::indexed_topic_helpers::create_indexed_publishers
-    <ateam_msgs::msg::VisionStateRobot>(
-      blue_robots_publisher_,
-      Topics::kBlueTeamRobotPrefix,
-      rclcpp::SystemDefaultsQoS(),
-      this
-    );
-    ateam_common::indexed_topic_helpers::create_indexed_publishers
-    <ateam_msgs::msg::VisionStateRobot>(
-      yellow_robots_publisher_,
-      Topics::kYellowTeamRobotPrefix,
-      rclcpp::SystemDefaultsQoS(),
-      this
-    );
-
     ssl_vision_subscription_ =
       create_subscription<ssl_league_msgs::msg::VisionWrapper>(
       std::string(Topics::kVisionMessages),
@@ -79,33 +64,47 @@ public:
     timer_ = create_wall_timer(timer_period, std::bind(&VisionFilterNode::timer_callback, this));
   }
 
+private:
+  ateam_msgs::msg::FieldInfo::_team_side_type team_side_ =
+    ateam_msgs::msg::FieldInfo::TEAM_SIDE_NEG;
+  ateam_msgs::msg::FieldInfo::_ignore_side_type ignored_side_ =
+    ateam_msgs::msg::FieldInfo::IGNORE_SIDE_NONE;
+  Tracker tracker_;
+  rclcpp::TimerBase::SharedPtr timer_;
+  Publisher publisher_;
+  rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr ssl_vision_subscription_;
+  rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr ssl_vision_subs_;
+  rclcpp::Subscription<ateam_msgs::msg::FieldInfo>::SharedPtr field_subscription_;
+
+
   void vision_callback(
     const ssl_league_msgs::msg::VisionWrapper::SharedPtr vision_wrapper_msg)
   {
-
+    if(vision_wrapper_msg->detection.empty()) {
+      return;
+    }
+    const auto & frame = vision_wrapper_msg->detection.front();
+    auto measurement_frame = message_conversions::fromMsg(frame);
+    if(team_side_ == ateam_msgs::msg::FieldInfo::TEAM_SIDE_POS) {
+      measurement_frame.invert();
+    }
+    measurement_frame.remove_ignored(ignored_side_);
+    tracker_.add_frame(measurement_frame);
   }
 
   void field_callback(
     const ateam_msgs::msg::FieldInfo::SharedPtr field_info_msg)
   {
-
+    team_side_ = field_info_msg->team_side;
+    ignored_side_ = field_info_msg->ignore_side;
   }
 
   void timer_callback()
   {
-
+    const auto world = tracker_.calculate_world();
+    publisher_.publish(world);
+    tracker_.clear_measurements();
   }
-
-private:
-  rclcpp::TimerBase::SharedPtr timer_;
-  rclcpp::Publisher<ateam_msgs::msg::VisionStateBall>::SharedPtr ball_publisher_;
-  std::array<rclcpp::Publisher<ateam_msgs::msg::VisionStateRobot>::SharedPtr,
-    16> blue_robots_publisher_;
-  std::array<rclcpp::Publisher<ateam_msgs::msg::VisionStateRobot>::SharedPtr,
-    16> yellow_robots_publisher_;
-  rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr ssl_vision_subscription_;
-  rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr ssl_vision_subs_;
-  rclcpp::Subscription<ateam_msgs::msg::FieldInfo>::SharedPtr field_subscription_;
 };
 }  // namespace ateam_vision_filter
 

@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -22,29 +22,23 @@
 #define TYPES__ROBOT_HPP_
 
 #include <Eigen/Dense>
+#include "robot_measurement.hpp"
 
 namespace ateam_vision_filter
 {
 
-class Robot
+struct Robot
 {
-public:
+  bool visible = false;
+
   Eigen::Vector2d position;
-  double theta;
+  double theta = 0.0;
 
   Eigen::Vector2d velocity;
-  double omega;
+  double omega = 0.0;
 
   Eigen::Vector2d acceleration;
-  double alpha;
-
-  Robot()
-  : position{0, 0}, theta{0}, velocity{0, 0}, omega{0}, acceleration{0, 0}, alpha{0} {}
-
-  explicit Robot(const Eigen::Matrix<double, 9, 1> & from_state)
-  : position(from_state.block(0, 0, 2, 1)), theta(from_state(2, 0)),
-    velocity(from_state.block(3, 0, 2, 1)), omega(from_state(5, 0)),
-    acceleration(from_state.block(6, 0, 2, 1)), alpha(from_state(8, 0)) {}
+  double alpha = 0.0;
 };
 
 }  // namespace ateam_vision_filter

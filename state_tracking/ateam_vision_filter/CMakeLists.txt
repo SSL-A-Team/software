@@ -22,9 +22,11 @@ find_package(angles REQUIRED)
 add_library(${PROJECT_NAME} SHARED
   src/ateam_vision_filter_node.cpp
   src/message_conversions.cpp
+  src/publisher.cpp
+  src/tracker.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE src)
-set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 20)
+set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 23)
 ament_target_dependencies(${PROJECT_NAME}
   rclcpp
   rclcpp_components
