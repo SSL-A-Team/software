@@ -47,9 +47,14 @@ ateam_msgs::msg::VisionStateBall toMsg(const Ball & maybe_ball);
 ateam_msgs::msg::VisionStateRobot toMsg(const Robot & maybe_robot);
 
 MeasurementFrame fromMsg(
-  const ssl_league_msgs::msg::VisionDetectionFrame & ros_msg);
-RobotMeasurement fromMsg(const ssl_league_msgs::msg::VisionDetectionRobot & ros_msg);
-BallMeasurement fromMsg(const ssl_league_msgs::msg::VisionDetectionBall & ros_msg);
+  const ssl_league_msgs::msg::VisionDetectionFrame & ros_msg,
+  const std::chrono::steady_clock::time_point & record_time);
+RobotMeasurement fromMsg(
+  const ssl_league_msgs::msg::VisionDetectionRobot & ros_msg,
+  const std::chrono::steady_clock::time_point & record_time);
+BallMeasurement fromMsg(
+  const ssl_league_msgs::msg::VisionDetectionBall & ros_msg,
+  const std::chrono::steady_clock::time_point & record_time);
 
 }  // namespace ateam_vision_filter::message_conversions
 

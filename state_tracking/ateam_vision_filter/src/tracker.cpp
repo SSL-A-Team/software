@@ -42,6 +42,9 @@ TrackerParameters TrackerParameters::fromRosParams(rclcpp::Node & node)
     DoubleSeconds(node.declare_parameter<double>("robot_expiration_time",
       params.robot_expiration_time.count()));
   params.robot_alpha = node.declare_parameter<double>("robot_alpha", params.robot_alpha);
+  params.measurement_expiration_time =
+    DoubleSeconds(node.declare_parameter<double>("measurement_expiration_time",
+      params.measurement_expiration_time.count()));
   return params;
 }
 
@@ -67,13 +70,33 @@ void Tracker::add_frame(const MeasurementFrame & frame)
   }
 }
 
-void Tracker::clear_measurements()
+void Tracker::clear_old_measurements()
+{
+  const auto now = std::chrono::steady_clock::now();
+  const auto record_too_old = [this, &now](const auto & m) {
+      return (now - m.record_time) > params_.measurement_expiration_time;
+    };
+  const auto balls_to_remove = std::ranges::remove_if(ball_measurements_, record_too_old);
+  ball_measurements_.erase(balls_to_remove.begin(), balls_to_remove.end());
+
+  for(auto & v : blue_measurements_) {
+    const auto blues_to_remove = std::ranges::remove_if(v, record_too_old);
+    v.erase(blues_to_remove.begin(), blues_to_remove.end());
+  }
+
+  for(auto & v : yellow_measurements_) {
+    const auto yellows_to_remove = std::ranges::remove_if(v, record_too_old);
+    v.erase(yellows_to_remove.begin(), yellows_to_remove.end());
+  }
+}
+
+void Tracker::clear_all_measurements()
 {
   ball_measurements_.clear();
   for(auto & v : blue_measurements_) {
     v.clear();
   }
-  for (auto & v : yellow_measurements_) {
+  for(auto & v : yellow_measurements_) {
     v.clear();
   }
 }
@@ -154,17 +177,17 @@ void Tracker::update_robot_estimates(double delta_t)
 {
   for(auto i = 0uz; i < estimate_.blue_robots.size(); ++i) {
     update_robot_estimate(blue_measurements_[i], delta_t, estimate_.blue_robots[i],
-        blue_bots_last_seen_times_[i]);
+        blue_bots_last_seen_times_[i], i);
   }
   for(auto i = 0uz; i < estimate_.yellow_robots.size(); ++i) {
     update_robot_estimate(yellow_measurements_[i], delta_t, estimate_.yellow_robots[i],
-        yellow_bots_last_seen_times_[i]);
+        yellow_bots_last_seen_times_[i], i);
   }
 }
 
 void Tracker::update_robot_estimate(
   const std::vector<RobotMeasurement> & measurements, double delta_t,
-  Robot & estimate, std::chrono::steady_clock::time_point & last_seen)
+  Robot & estimate, std::chrono::steady_clock::time_point & last_seen, uint8_t id)
 {
   auto visible = true;
   if(measurements.empty()) {
@@ -219,6 +242,10 @@ void Tracker::update_robot_estimate(
   alpha_filter_update(estimate.theta, new_theta, params_.robot_alpha);
   alpha_filter_update(estimate.omega, new_omega, params_.robot_alpha);
   alpha_filter_update(estimate.alpha, new_alpha, params_.robot_alpha);
+}
+
+void Tracker::reset_estimate() {
+  estimate_ = World{};
 }
 
 }  // namespace ateam_vision_filter

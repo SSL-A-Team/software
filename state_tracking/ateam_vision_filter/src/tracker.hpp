@@ -45,6 +45,7 @@ struct TrackerParameters
   double robot_duplicate_distance_threshold = kRobotDiameter * 2;
   DoubleSeconds robot_expiration_time = DoubleSeconds(0.2);
   double robot_alpha = 0.8;
+  DoubleSeconds measurement_expiration_time = DoubleSeconds(0.18);
 
   static TrackerParameters fromRosParams(rclcpp::Node & node);
 };
@@ -57,9 +58,13 @@ public:
 
   void add_frame(const MeasurementFrame & frame);
 
-  void clear_measurements();
+  void clear_old_measurements();
+
+  void clear_all_measurements();
 
   World calculate_world(double delta_t);
+
+  void reset_estimate();
 
 private:
   TrackerParameters params_;
@@ -77,7 +82,7 @@ private:
   void update_robot_estimates(double delta_t);
   void update_robot_estimate(
     const std::vector<RobotMeasurement> & measurements, double delta_t,
-    Robot & estimate, std::chrono::steady_clock::time_point & last_seen);
+    Robot & estimate, std::chrono::steady_clock::time_point & last_seen, uint8_t id);
 };
 
 }  // namespace ateam_vision_filter

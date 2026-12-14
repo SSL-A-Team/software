@@ -86,7 +86,7 @@ private:
       return;
     }
     const auto & frame = vision_wrapper_msg->detection.front();
-    auto measurement_frame = message_conversions::fromMsg(frame);
+    auto measurement_frame = message_conversions::fromMsg(frame, std::chrono::steady_clock::now());
     if(team_side_ == ateam_msgs::msg::FieldInfo::TEAM_SIDE_POS) {
       measurement_frame.invert();
     }
@@ -97,6 +97,10 @@ private:
   void field_callback(
     const ateam_msgs::msg::FieldInfo::SharedPtr field_info_msg)
   {
+    if(field_info_msg->team_side != team_side_) {
+      tracker_.clear_all_measurements();
+      tracker_.reset_estimate();
+    }
     team_side_ = field_info_msg->team_side;
     ignored_side_ = field_info_msg->ignore_side;
   }
@@ -108,7 +112,7 @@ private:
         last_pub_time_).count();
     const auto world = tracker_.calculate_world(delta_t);
     publisher_.publish(world);
-    tracker_.clear_measurements();
+    tracker_.clear_old_measurements();
     last_pub_time_ = now;
   }
 };

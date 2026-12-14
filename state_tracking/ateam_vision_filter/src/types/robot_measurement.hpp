@@ -29,6 +29,7 @@ namespace ateam_vision_filter
 
 struct RobotMeasurement
 {
+  std::chrono::steady_clock::time_point record_time;
   uint32_t camera_id;
   double capture_time;
   Eigen::Vector2d position;

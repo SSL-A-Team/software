@@ -34,6 +34,7 @@ namespace ateam_vision_filter
 
 struct MeasurementFrame
 {
+  std::chrono::steady_clock::time_point record_time;
   uint32_t camera_id;
   double capture_time;
   std::array<std::vector<RobotMeasurement>, 16> yellow_robots;
