@@ -207,15 +207,15 @@ private:
     robot.kicker_available = msg->kicker_available;
     robot.chipper_available = msg->chipper_available;
     robot.firmware_pos = ateam_geometry::Point{
-      msg->kf_body_pos_estimate[0] / 1e3,
-      msg->kf_body_pos_estimate[1] / 1e3
+      msg->pos_est[0] / 1e3,
+      msg->pos_est[1] / 1e3
     };
-    robot.firmware_theta = msg->kf_body_pos_estimate[2] / 1e3;
+    robot.firmware_theta = msg->pos_est[2] / 1e3;
     robot.firmware_vel = ateam_geometry::Vector{
-      msg->kf_body_vel_estimate[0] / 1e3,
-      msg->kf_body_vel_estimate[1] / 1e3
+      msg->vel_est[0] / 1e3,
+      msg->vel_est[1] / 1e3
     };
-    robot.firmware_omega = msg->kf_body_vel_estimate[2] / 1e3;
+    robot.firmware_omega = msg->vel_est[2] / 1e3;
   }
 
   void RobotConnectionCallback(const ateam_radio_msgs::msg::ConnectionStatus::SharedPtr msg, int id)
