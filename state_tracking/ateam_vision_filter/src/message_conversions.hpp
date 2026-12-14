@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -38,27 +38,18 @@
 #include "types/ball_measurement.hpp"
 #include "types/robot.hpp"
 #include "types/robot_measurement.hpp"
-#include "types/camera_measurement.hpp"
+#include "types/measurement_frame.hpp"
 
 namespace ateam_vision_filter::message_conversions
 {
 
-ateam_msgs::msg::VisionStateBall toMsg(const std::optional<Ball> & maybe_ball);
-ateam_msgs::msg::VisionStateRobot toMsg(const std::optional<Robot> & maybe_robot);
+ateam_msgs::msg::VisionStateBall toMsg(const Ball & maybe_ball);
+ateam_msgs::msg::VisionStateRobot toMsg(const Robot & maybe_robot);
 
-CameraMeasurement fromMsg(
-  const ssl_league_msgs::msg::VisionDetectionFrame & ros_msg,
-  const ateam_common::TeamSide & team_side);
+MeasurementFrame fromMsg(
+  const ssl_league_msgs::msg::VisionDetectionFrame & ros_msg);
 RobotMeasurement fromMsg(const ssl_league_msgs::msg::VisionDetectionRobot & ros_msg);
 BallMeasurement fromMsg(const ssl_league_msgs::msg::VisionDetectionBall & ros_msg);
-
-ateam_msgs::msg::FieldInfo fromMsg(
-  const ssl_league_msgs::msg::VisionGeometryData & ros_msg,
-  const ateam_common::TeamSide & team_side);
-void invertFieldInfo(ateam_msgs::msg::FieldInfo & info);
-std::vector<geometry_msgs::msg::Point32> getPointsFromLines(
-  const std::vector<ssl_league_msgs::msg::VisionFieldLineSegment> & lines,
-  const std::vector<std::string> & line_names);
 
 }  // namespace ateam_vision_filter::message_conversions
 

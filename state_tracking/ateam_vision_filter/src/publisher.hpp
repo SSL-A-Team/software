@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -18,50 +18,32 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
-#ifndef FILTERS__KALMAN_FILTER_HPP_
-#define FILTERS__KALMAN_FILTER_HPP_
+#ifndef PUBLISHER_HPP_
+#define PUBLISHER_HPP_
 
-#include <Eigen/Dense>
+#include <ateam_msgs/msg/vision_state_ball.hpp>
+#include <ateam_msgs/msg/vision_state_robot.hpp>
+#include <rclcpp/rclcpp.hpp>
 
-// Standard kalman filter
+#include "types/world.hpp"
 
 namespace ateam_vision_filter
 {
 
-class KalmanFilter
-{
+class Publisher {
 public:
-  void set_initial_x_hat(const Eigen::VectorXd & x_hat);
-  void set_initial_p(const Eigen::MatrixXd & P);
-  void set_F(const Eigen::MatrixXd & F);
-  void set_B(const Eigen::MatrixXd & B);
-  void set_H(const Eigen::MatrixXd & H);
-  void set_Q(const Eigen::MatrixXd & Q);
-  void set_R(const Eigen::MatrixXd & R);
-  void set_AngleMask(const Eigen::MatrixXd & angleMask);
+  explicit Publisher(rclcpp::Node & node);
 
-  void predict(const Eigen::VectorXd & u);
-  void update(const Eigen::VectorXd & z);
-
-  Eigen::VectorXd get_x_hat() const;
-  Eigen::MatrixXd get_P_hat() const;
-  Eigen::VectorXd get_y() const;
-  Eigen::MatrixXd get_estimated_gaussian_variance() const;
-  Eigen::VectorXd get_potential_measurement_error(const Eigen::VectorXd & z);
+  void publish(const World & world);
 
 private:
-  Eigen::MatrixXd AngleMask;
-  Eigen::MatrixXd F;
-  // In many formulations, this is also represented as G
-  Eigen::MatrixXd B;
-  Eigen::MatrixXd H;
-  Eigen::MatrixXd Q;
-  Eigen::MatrixXd R;
-
-  Eigen::VectorXd x_hat;
-  Eigen::MatrixXd P;
+  rclcpp::Publisher<ateam_msgs::msg::VisionStateBall>::SharedPtr ball_publisher_;
+  std::array<rclcpp::Publisher<ateam_msgs::msg::VisionStateRobot>::SharedPtr,
+    16> blue_robots_publisher_;
+  std::array<rclcpp::Publisher<ateam_msgs::msg::VisionStateRobot>::SharedPtr,
+    16> yellow_robots_publisher_;
 };
 
 }  // namespace ateam_vision_filter
 
-#endif  // FILTERS__KALMAN_FILTER_HPP_
+#endif  // PUBLISHER_HPP_

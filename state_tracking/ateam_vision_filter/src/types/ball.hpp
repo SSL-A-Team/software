@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -22,26 +22,20 @@
 #define TYPES__BALL_HPP_
 
 #include <Eigen/Dense>
+#include "ball_measurement.hpp"
 
 namespace ateam_vision_filter
 {
 
-class Ball
+struct Ball
 {
-public:
-  Eigen::Vector2d position;
+  bool visible = false;
 
-  Eigen::Vector2d velocity;
+  Eigen::Vector2d position = Eigen::Vector2d::Zero();
 
-  Eigen::Vector2d acceleration;
+  Eigen::Vector2d velocity = Eigen::Vector2d::Zero();
 
-  Ball()
-  : position{0, 0}, velocity{0, 0}, acceleration{0, 0} {}
-
-  explicit Ball(const Eigen::Matrix<double, 6, 1> & from_state)
-  : position(from_state.block(0, 0, 2, 1)),
-    velocity(from_state.block(2, 0, 2, 1)),
-    acceleration(from_state.block(4, 0, 2, 1)) {}
+  Eigen::Vector2d acceleration = Eigen::Vector2d::Zero();
 };
 
 }  // namespace ateam_vision_filter

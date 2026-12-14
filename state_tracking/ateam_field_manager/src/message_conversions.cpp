@@ -140,10 +140,12 @@ ateam_msgs::msg::FieldInfo fromMsg(
     case ateam_common::TeamSide::Unknown:
       field_info.ours = left_side_info;
       field_info.theirs = right_side_info;
+      field_info.team_side = ateam_msgs::msg::FieldInfo::TEAM_SIDE_NEG;
       break;
     case ateam_common::TeamSide::PositiveHalf:
       field_info.ours = right_side_info;
       field_info.theirs = left_side_info;
+      field_info.team_side = ateam_msgs::msg::FieldInfo::TEAM_SIDE_POS;
       invertFieldInfo(field_info);
       break;
   }

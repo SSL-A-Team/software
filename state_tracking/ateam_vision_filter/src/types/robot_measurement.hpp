@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -29,6 +29,8 @@ namespace ateam_vision_filter
 
 struct RobotMeasurement
 {
+  uint32_t camera_id;
+  double capture_time;
   Eigen::Vector2d position;
   double theta;
 

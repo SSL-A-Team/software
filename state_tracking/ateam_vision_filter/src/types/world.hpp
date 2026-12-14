@@ -1,4 +1,4 @@
-// Copyright 2021 A Team
+// Copyright 2026 A Team
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -18,52 +18,22 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
-#ifndef FILTERS__MULTIPLE_HYPOTHESIS_TRACKER_HPP_
-#define FILTERS__MULTIPLE_HYPOTHESIS_TRACKER_HPP_
+#ifndef TYPES__WORLD_HPP_
+#define TYPES__WORLD_HPP_
 
-// Matches measurements to filters
-// Creates tracks as needed
-// Removes tracks as needed
-// Returns best track
-
-#include <Eigen/Dense>
-
-#include <map>
-#include <utility>
-#include <vector>
-
-#include <ateam_msgs/msg/vision_state_mht.hpp>
-
-#include "filters/interacting_multiple_model_filter.hpp"
+#include "ball.hpp"
+#include "robot.hpp"
 
 namespace ateam_vision_filter
 {
 
-class MultipleHypothesisTracker
+struct World
 {
-public:
-  using StateWithScore = std::pair<Eigen::VectorXd, double>;
-
-  void set_base_track(const InteractingMultipleModelFilter & base_track);
-
-  void update(const std::vector<Eigen::VectorXd> & measurements);
-  void predict();
-
-  std::optional<StateWithScore> get_state_estimate() const;
-
-  /**
-   * @return ROS2 msg containing the current internal state
-   */
-  ateam_msgs::msg::VisionStateMHT get_vision_mht_state() const;
-
-private:
-  void remove_expired_tracks();
-
-  InteractingMultipleModelFilter base_track;
-
-  std::vector<InteractingMultipleModelFilter> tracks;
+  Ball ball;
+  std::array<Robot, 16> blue_robots;
+  std::array<Robot, 16> yellow_robots;
 };
 
 }  // namespace ateam_vision_filter
 
-#endif  // FILTERS__MULTIPLE_HYPOTHESIS_TRACKER_HPP_
+#endif  // TYPES__WORLD_HPP_
