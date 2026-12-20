@@ -228,6 +228,11 @@ def generate_field_copy_line(field_node, param_name, enums, struct_names, select
     """Generate a line of code to copy a field from the struct to the message."""
     field_name = field_node.spelling
     if field_node.type.kind == clang.cindex.TypeKind.CONSTANTARRAY:
+        if field_node.type.get_array_element_type().spelling in struct_names:
+            # Arrays of structs convert element by element.
+            return f'    std::ranges::transform({param_name}.{field_node.spelling}, ' \
+                f'std::back_inserter(msg.{field_name}), ' \
+                f'[](const auto & e) {{ return Convert(e); }});\n'
         return f'    std::ranges::copy({param_name}.{field_node.spelling}, ' \
             f'std::back_inserter(msg.{field_name}));\n'
     elif field_node.type.kind == clang.cindex.TypeKind.ELABORATED:

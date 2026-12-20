@@ -39,6 +39,8 @@ set(RADIO_STRUCTS_TO_GENERATE
     CcmTelemetry
     CcmVelocityTelemetry
     CcmCurrentTelemetry
+    CcmCurrentSenseTelemetry
+    BenchTelemetry
     PowerTelemetry
     BatteryInfo
 )
