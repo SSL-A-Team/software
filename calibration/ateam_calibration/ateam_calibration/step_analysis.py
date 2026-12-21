@@ -22,9 +22,19 @@
 
 Each 1 ms frame carries 20 current samples at 20 kHz (each the mean of two
 40 kHz samples of the filtered current the loop runs on) and the setpoint the
-bench applied that millisecond. Steps come from the bench's STEP_TRAIN
-profile, so every rising edge starts on a frame boundary and the steps can be
-averaged sample for sample.
+motor echoed: the one it applied that millisecond, after its own clamps.
+
+Steps are timed from that echo, not from the bench's applied setpoint, which
+reaches the motor some milliseconds later. The motor's samples are double
+buffered: a frame carries the last completed 20-sample block, so the frame
+whose echo first shows the new setpoint still holds samples from before it,
+and the step begins inside the next frame's block. Windows therefore start at
+the echo's edge frame and time zero is the start of the following block; the
+delay includes where in that block the motor applied the setpoint (up to
+1 ms, fixed for a boot, as the block and the motor's loop are not in phase).
+
+Steps come from the bench's STEP_TRAIN profile, so every edge is a frame
+boundary in the echo and the steps can be averaged sample for sample.
 """
 
 from dataclasses import dataclass, field
@@ -49,7 +59,7 @@ RIPPLE_MIN_HZ = 20.0
 @dataclass
 class Frame:
     timestamp_us: int
-    setpoint_ma: int            # bench applied setpoint this millisecond
+    setpoint_ma: int            # motor's echoed setpoint (see the module doc)
     samples_ma: np.ndarray      # 20 samples
     vcmd_mv: float = 0.0
     speed_rads: float = 0.0
@@ -67,6 +77,8 @@ class StepResult:
     est_phase_margin_deg: float = math.nan
     rise_ms_sd: float = math.nan
     overshoot_pct_sd: float = math.nan
+    # the level the motor ran the steps at: the request unless it clamped it
+    target_ma: float = math.nan
     trace_setpoint_ma: np.ndarray = field(default_factory=lambda: np.zeros(0))
     trace_measured_ma: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
@@ -135,17 +147,28 @@ def _contiguous(frames, start: int, count: int) -> bool:
     return all(_next_frame(a, b) for a, b in zip(ts, ts[1:]))
 
 
+def _step_level(sp: list, target_ma: float):
+    """Rising edges into a step and the level the motor ran them at."""
+    up = [k for k in range(1, len(sp)) if sp[k - 1] == 0 and sp[k] != 0
+          and (sp[k] > 0) == (target_ma > 0)]
+    if not up:
+        return [], math.nan
+    # the motor echoes what it applied, so a clamped step shows its real level
+    level = int(np.median([sp[k] for k in up]))
+    return [k for k in up if sp[k] == level], level
+
+
 def analyze_steps(frames: list, target_ma: float) -> StepResult:
-    """Average every rising edge 0 -> target over its plateau."""
+    """Average every rising edge 0 -> step over its plateau."""
     result = StepResult()
     sp = [f.setpoint_ma for f in frames]
-    edges = [k for k in range(1, len(frames)) if sp[k - 1] == 0 and sp[k] == target_ma]
+    edges, level = _step_level(sp, target_ma)
     if not edges:
         return result
 
     def plateau(k):
         n = 0
-        while k + n < len(frames) and sp[k + n] == target_ma:
+        while k + n < len(frames) and sp[k + n] == level:
             n += 1
         return n
 
@@ -153,22 +176,25 @@ def analyze_steps(frames: list, target_ma: float) -> StepResult:
     # over the typical plateau and drop shorter ones
     plateaus = [plateau(k) for k in edges]
     length = int(np.median(plateaus))
+    # frame k (the echo's edge) still holds samples from before the step; the
+    # plateau's samples are in frames k+1 .. k+length
     full = [k for k, n in zip(edges, plateaus)
-            if n >= length and _contiguous(frames, k - 1, length + 1)]
+            if n >= length and _contiguous(frames, k, length + 1)]
     if not full:
         return result
 
     windows = []
     for k in full:
-        x = np.concatenate([frames[i].samples_ma for i in range(k - 1, k + length)]).astype(float)
+        x = np.concatenate([frames[i].samples_ma for i in range(k, k + length + 1)]).astype(float)
         windows.append(x)
     windows = np.array(windows)
     t0 = SAMPLES_PER_FRAME
-    singles = [_single_step(w, target_ma, t0) for w in windows]
+    singles = [_single_step(w, level, t0) for w in windows]
     avg = windows.mean(axis=0)
-    m = _single_step(avg, target_ma, t0)
+    m = _single_step(avg, level, t0)
 
     result.steps = len(full)
+    result.target_ma = float(level)
     result.delay_ms = m['delay_ms']
     result.rise_ms = m['rise_ms']
     result.overshoot_pct = m['overshoot_pct']
@@ -185,7 +211,7 @@ def analyze_steps(frames: list, target_ma: float) -> StepResult:
         result.overshoot_pct_sd = float(np.std(overs))
     result.trace_measured_ma = avg
     result.trace_setpoint_ma = np.concatenate(
-        [np.zeros(SAMPLES_PER_FRAME), np.full(length * SAMPLES_PER_FRAME, float(target_ma))])
+        [np.zeros(SAMPLES_PER_FRAME), np.full(length * SAMPLES_PER_FRAME, float(level))])
     return result
 
 
@@ -221,6 +247,12 @@ def _reduce_bins(freq: np.ndarray, amp: np.ndarray, max_bins: int):
 def analyze_hold(frames: list, target_ma: float, locked: bool) -> HoldResult:
     """Noise, spectrum and steady error over the longest run of frames at the setpoint."""
     result = HoldResult()
+    sp = [f.setpoint_ma for f in frames]
+    if target_ma not in sp:
+        # the motor clamped the request: hold at what it echoed instead
+        held = [v for v in sp if v != 0]
+        if held:
+            target_ma = max(set(held), key=held.count)
     best, run = [], []
     for f in frames:
         contiguous = run and _next_frame(run[-1].timestamp_us, f.timestamp_us)

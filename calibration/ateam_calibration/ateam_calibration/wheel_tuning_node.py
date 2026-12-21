@@ -119,6 +119,7 @@ class WheelFrame:
 
     timestamp_us: int
     samples: np.ndarray          # (4, 20) mA
+    setpoint_ma: np.ndarray      # (4,) each motor's echo of the setpoint it applied
     vcmd_mv: np.ndarray          # (4,)
     speed_rads: np.ndarray       # (4,)
     error: np.ndarray            # (4,) bool
@@ -166,7 +167,7 @@ class WheelTuningNode(Node):
         self.bench = {i: deque(maxlen=LIVE_FRAMES) for i in range(16)}
         self.last_frame_time = {}
         self.link_robot = -1
-        self.capture = None            # (robot, list of WheelFrame, dict ts -> BenchFrame)
+        self.capture = None            # (robot, list of WheelFrame)
         self.guard = None
         self.guard_robot = -1
         self.abort_reason = ''
@@ -251,6 +252,7 @@ class WheelTuningNode(Node):
         frame = WheelFrame(
             timestamp_us=(msg.timestamp_us_hi << 32) | msg.timestamp_us_lo,
             samples=samples,
+            setpoint_ma=np.array([m.current_telemetry.current_setpoint_ma for m in motors], int),
             vcmd_mv=np.array([m.current_telemetry.motor_voltage_cmd_mv for m in motors], float),
             speed_rads=np.array([m.velocity_telemetry.wheel_vel_rads for m in motors], float),
             error=np.array([any(getattr(m, f) for f in MOTOR_ERROR_FIELDS) for m in motors]),
@@ -270,8 +272,6 @@ class WheelTuningNode(Node):
                            tuple(msg.applied_setpoint))
         with self.lock:
             self.bench[robot].append(frame)
-            if self.capture is not None and self.capture[0] == robot:
-                self.capture[2][frame.timestamp_us] = frame
 
     def _check_guard(self, g: Guard, f: WheelFrame):
         w = g.wheel
@@ -613,7 +613,7 @@ class WheelTuningNode(Node):
         setpoints = [0.0] * 4
         setpoints[w] = setpoint_ma
         with self.lock:
-            self.capture = (robot, [], {})
+            self.capture = (robot, [])
             self.guard = guard
             self.guard_robot = robot
         try:
@@ -637,18 +637,15 @@ class WheelTuningNode(Node):
                 raise RuntimeError('the bench did not finish the profile in time')
         finally:
             with self.lock:
-                frames, bench = self.capture[1], self.capture[2]
+                frames = self.capture[1]
                 self.capture = None
                 self.guard = None
             self._mode_off(robot)
         self._check()
-        out = []
-        for f in frames:
-            b = bench.get(f.timestamp_us)
-            if b is None:
-                continue
-            out.append(sa.Frame(f.timestamp_us, int(b.applied[w]), f.samples[w],
-                                float(f.vcmd_mv[w]), float(f.speed_rads[w])))
+        # steps are timed from the motor's own echo of its setpoint, which
+        # comes in the same frame as its samples (see step_analysis)
+        out = [sa.Frame(f.timestamp_us, int(f.setpoint_ma[w]), f.samples[w],
+                        float(f.vcmd_mv[w]), float(f.speed_rads[w])) for f in frames]
         max_speed = max((abs(f.speed_rads[w]) for f in frames), default=math.nan)
         return out, max_speed
 
@@ -724,9 +721,11 @@ class WheelTuningNode(Node):
             point.status = TuningPoint.STATUS_FAILED
             expected = period * cycles
             point.reason = (f'no complete steps in the telemetry ({len(frames)} frames '
-                            f'paired with bench telemetry, about {expected} expected)')
+                            f'captured, about {expected} expected)')
         else:
             point.status = TuningPoint.STATUS_OK
+            if abs(steps.target_ma - cfg.setpoint_ma) > 0.5:
+                point.reason = f'the motor limited the step to {steps.target_ma:.0f} mA'
 
     def _run(self, cfg: SweepConfig, plan: list):
         robot = cfg.robot_id
