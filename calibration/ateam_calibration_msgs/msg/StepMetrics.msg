@@ -4,7 +4,9 @@
 
 # step train: rising steps from 0 to the setpoint, averaged
 uint32 steps
-# command to 10 % of the step; includes about 0.5 ms of command transport
+# from the start of the 1 ms sample block in which the motor applied the step
+# (its echoed setpoint) to 10 % of the step; includes where in that block the
+# motor applied it (up to 1 ms, fixed for a boot)
 float64 delay_ms
 float64 rise_ms              # 10 to 90 %
 float64 overshoot_pct

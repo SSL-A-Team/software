@@ -29,7 +29,7 @@ float64 model_inductance_mh    # 0 for the default
 float64 model_resistance_ohm   # 0 for the default
 
 float64 abort_current_ma       # 3 frames with a mean above this abort; 0 for 1.5 x setpoint
-float64 abort_speed_rads       # 0 for the default: 5 rad/s locked, 150 free
+float64 abort_speed_rads       # 0 for the default: 10 rad/s locked, 150 free
 
 bool restore_gains             # write the wheel's original constants back at the end
 string label
