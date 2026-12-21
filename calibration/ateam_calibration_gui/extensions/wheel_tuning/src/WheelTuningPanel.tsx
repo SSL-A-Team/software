@@ -134,7 +134,7 @@ const SUMMARY_Y: Record<SummaryY, string> = {
   noise_sd_ma: "noise sd per sample (mA)",
   ripple_ma: "largest ripple (mA)",
   error_ma: "steady error (mA)",
-  delay_ms: "command to 10% (ms)",
+  delay_ms: "motor applying step to 10% (ms)",
 };
 
 function buildConfig(f: FormState, defaultRobot: number): SweepConfig {
@@ -866,7 +866,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
             <div style={{ ...section, flex: "1 1 300px" }}>
               <Chart
                 title={overlayAll ? "step response, all points (click rows to pick)" : "step response, selected"}
-                series={stepSeries} xLabel="time from command (ms)" yLabel="current (mA)" dark={dark} />
+                series={stepSeries} xLabel="time from the motor applying the step (ms)" yLabel="current (mA)" dark={dark} />
             </div>
             <div style={{ ...section, flex: "1 1 300px" }}>
               <Chart

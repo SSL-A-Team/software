@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Step times are from the motor applying the step (the node now aligns on
+  the motor's echoed setpoint).
+
 ## 0.2.0
 
 - Across-sweep plot groups repeats: mean with a 1 sd error bar, count in the
