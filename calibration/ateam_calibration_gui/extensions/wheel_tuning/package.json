@@ -1,0 +1,30 @@
+{
+  "name": "ateam-wheel-tuning",
+  "displayName": "A-Team Wheel Tuning",
+  "description": "Lichtblick panel for the wheel current loop tuning sweeps (ateam_calibration wheel_tuning node): set up a sweep in physical units with the fixed point and model shown, run and stop it, and plot the step responses, spectra and metrics against the model.",
+  "publisher": "ateam",
+  "homepage": "https://github.com/SSL-A-Team/controls",
+  "license": "MIT",
+  "version": "0.1.0",
+  "main": "./dist/extension.js",
+  "keywords": ["lichtblick", "extension"],
+  "scripts": {
+    "build": "lichtblick-extension build",
+    "lichtblick:prepublish": "lichtblick-extension build --mode production",
+    "local-install": "lichtblick-extension install",
+    "package": "lichtblick-extension package",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@lichtblick/suite": "1.32.1",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "create-lichtblick-extension": "1.1.0",
+    "react": "^18",
+    "react-dom": "^18",
+    "typescript": "^5"
+  },
+  "overrides": {
+    "webpack": "5.105.0"
+  }
+}
