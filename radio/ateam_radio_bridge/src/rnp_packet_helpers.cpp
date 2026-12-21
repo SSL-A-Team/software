@@ -73,6 +73,8 @@ std::size_t GetPacketSize(const CommandCode & command_code)
       break;
     case CC_ERROR_TELEMETRY:
       return packet_header_size + sizeof(ErrorTelemetry);
+    case CC_BENCH_TELEMETRY:
+      return packet_header_size + sizeof(BenchTelemetry);
     case CC_CONTROL:
       return packet_header_size + sizeof(BasicControl);
       break;
@@ -261,6 +263,15 @@ PacketDataVariant ExtractData(const RadioPacket & packet, std::string & error)
         var = packet.data.robot_parameter_command;
         break;
       }
+    case CC_BENCH_TELEMETRY:
+      {
+        if (packet.header.data_length != sizeof(BenchTelemetry)) {
+          error = "Incorrect data length for BenchTelemetry type.";
+          break;
+        }
+        var = packet.data.bench_telemetry;
+        break;
+      }
     case CC_CONTROL:
       {
         if (packet.header.data_length != sizeof(BasicControl)) {
@@ -340,6 +351,15 @@ ParameterDataFormat GetParameterDataFormatForParameter(const ParameterName & par
       return F32;
     case DEBUG_CONTROL_STAGE_BYPASS_BIT_MASK:
       return F32;
+    // bench test images only
+    case BENCH_WHEEL_TORQUE:
+      return VEC7_F32;
+    case BENCH_WHEEL_PROFILE:
+      return VEC4_F32;
+    case MOTOR_CURRENT_PI:
+      return VEC6_F32;
+    case BENCH_COMMUTATION_LOCK:
+      return VEC2_F32;
     default:
       throw std::invalid_argument("GetParameterDataFormatForParameter: Unrecognized parameter name.");
   }
@@ -399,6 +419,18 @@ bool CheckParameterPacketAck(const ParameterCommand & packet, std::string & erro
   }
   if(packet.command_code == PCC_NACK_INVALID_TYPE_FOR_NAME) {
     error_reason = "Wrong parameter type for given parameter.";
+    return false;
+  }
+  if(packet.command_code == PCC_NACK_INVALID_VALUE) {
+    error_reason = "Value out of range, or not taken by the motor.";
+    return false;
+  }
+  if(packet.command_code == PCC_NACK_NOT_ALLOWED) {
+    error_reason = "Not allowed in the current state (e.g. the bench is not off and disarmed).";
+    return false;
+  }
+  if(packet.command_code == PCC_NACK_NO_RESPONSE) {
+    error_reason = "The motor did not respond.";
     return false;
   }
   if(packet.command_code != PCC_ACK) {
