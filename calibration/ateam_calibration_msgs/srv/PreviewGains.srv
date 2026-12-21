@@ -1,0 +1,15 @@
+# Physical units to the motor's fixed point, with the model's view of it.
+float64 kp_v_per_a
+float64 pi_zero_hz             # 0 puts the zero on the model R/L pole
+float64 ilim_v                 # 0 for full scale
+float64 anti_jitter_ma
+int32 filter_len
+float64 model_inductance_mh    # 0 for the default
+float64 model_resistance_ohm   # 0 for the default
+---
+bool in_bounds
+string reason
+CurrentLoopGains gains
+CurrentLoopModel model
+float64 kp_quantization_pct
+float64 ki_quantization_pct

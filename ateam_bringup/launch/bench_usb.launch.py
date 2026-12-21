@@ -30,12 +30,18 @@ parameter services (/get_firmware_param, /set_firmware_param) reach it.
   ros2 launch ateam_bringup bench_usb.launch.py usb_port:=/dev/ttyACM0 usb_robot_id:=3
 
 The robot id comes from the board's ID switch unless usb_robot_id overrides it.
+With tuning:=true (default) the wheel current loop tuning node runs too, and
+with foxglove:=true (default) foxglove_bridge serves it all to Lichtblick on
+ws://localhost:8765. Clients of the bridge can call services, including the
+tuning node's start_sweep, which drives the motors, so it listens on
+localhost only; foxglove_address:=0.0.0.0 opens it to the network.
 """
 
 from ateam_bringup.utils import remap_indexed_topics
 
 import launch
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 
 from launch_ros.actions import Node
@@ -45,6 +51,10 @@ def generate_launch_description():
     return launch.LaunchDescription([
         DeclareLaunchArgument('usb_port', default_value='/dev/ateam_bench'),
         DeclareLaunchArgument('usb_robot_id', default_value='-1'),
+        DeclareLaunchArgument('tuning', default_value='true'),
+        DeclareLaunchArgument('foxglove', default_value='true'),
+        DeclareLaunchArgument('foxglove_port', default_value='8765'),
+        DeclareLaunchArgument('foxglove_address', default_value='127.0.0.1'),
 
         Node(
             package='ateam_radio_bridge',
@@ -63,5 +73,25 @@ def generate_launch_description():
                 ('~/robot_feedback/error/robot', '/robot_feedback/error/robot'),
                 ('~/robot_link_status/robot', '/robot_link_status/robot'),
             ]),
+        ),
+
+        Node(
+            package='ateam_calibration',
+            executable='wheel_tuning_node',
+            name='wheel_tuning',
+            condition=IfCondition(LaunchConfiguration('tuning')),
+        ),
+
+        Node(
+            package='foxglove_bridge',
+            executable='foxglove_bridge',
+            name='foxglove_bridge',
+            parameters=[{
+                'port': LaunchConfiguration('foxglove_port'),
+                'address': LaunchConfiguration('foxglove_address'),
+                # the 1 kHz extended telemetry is large; keep a deeper send buffer
+                'send_buffer_limit': 100000000,
+            }],
+            condition=IfCondition(LaunchConfiguration('foxglove')),
         ),
     ])
