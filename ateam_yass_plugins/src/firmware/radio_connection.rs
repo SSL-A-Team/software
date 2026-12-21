@@ -159,6 +159,9 @@ impl RadioConnection {
         let Some(bridge_addr) = self.bridge_addr else {
             return Ok(());
         };
+        let (sin_theta, cos_theta) = sim_bot.pose.theta.sin_cos();
+        let local_vel_x = cos_theta * sim_bot.velocity.x + sin_theta * sim_bot.velocity.y;
+        let local_vel_y = -sin_theta * sim_bot.velocity.x + cos_theta * sim_bot.velocity.y;
         let packet = RadioPacket {
             header: RadioHeader {
                 crc32: 0,
@@ -206,17 +209,16 @@ impl RadioConnection {
                     battery_percent: 100,
                     kicker_charge_percent: 100,
                     control_telem: body_control_telemetry,
-                    kf_body_pos_estimate: [
+                    pos_est: [
                         (sim_bot.pose.x * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32) as i16,
                         (sim_bot.pose.y * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32) as i16,
                         (sim_bot.pose.theta * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32)
                             as i16,
                     ],
-                    kf_body_vel_estimate: [
-                        (sim_bot.velocity.x * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32)
-                            as i16,
-                        (sim_bot.velocity.y * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32)
-                            as i16,
+                    // the firmware reports its velocity estimate in the robot's local frame
+                    vel_est: [
+                        (local_vel_x * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32) as i16,
+                        (local_vel_y * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32) as i16,
                         (sim_bot.velocity.theta * 1000.0).clamp(i16::MIN as f32, i16::MAX as f32)
                             as i16,
                     ],

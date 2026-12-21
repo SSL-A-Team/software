@@ -86,14 +86,13 @@ public:
       declare_parameter<std::string>("net_interface_address", "")),
     firmware_parameter_server_(*this, connections_)
   {
+    declare_parameter<bool>("use_hello_source_port", false);
     std::fill(shutdown_requested_.begin(), shutdown_requested_.end(), false);
     std::fill(reboot_requested_.begin(), reboot_requested_.end(), false);
     std::fill(connection_states_.begin(), connection_states_.end(), ConnectionState::Disconnected);
 
     declare_parameters<bool>("controls_enabled", {
-        {"body_vel", true},
-        {"wheel_vel", true},
-        {"wheel_torque", true}
+        {"wheel_vel", true}
     });
 
     joy_status_sub_ = create_subscription<ateam_msgs::msg::JoystickControlStatus>(
@@ -317,8 +316,6 @@ private:
 
       control_msg.emergency_stop = false;
       control_msg.wheel_vel_control_enabled = get_parameter("controls_enabled.wheel_vel").as_bool();
-      control_msg.wheel_torque_control_enabled =
-        get_parameter("controls_enabled.wheel_torque").as_bool();
       control_msg.reset_controller = (last_side_change_timestamp_ + sustain_timeout_threshold_) >= now;
       control_msg.reserved1 = 0;
       FillVisionUpdate(control_msg, id);
@@ -362,8 +359,9 @@ private:
             static_cast<float>(command.velocity.x),
             static_cast<float>(command.velocity.y),
             static_cast<float>(command.velocity.theta),
-            static_cast<float>(command.limit_vel_linear),
-            static_cast<float>(command.limit_vel_angular)
+            // velocity commands carry acceleration limits
+            static_cast<float>(command.limit_acc_linear),
+            static_cast<float>(command.limit_acc_angular)
           };
           break;
         case ateam_msgs::msg::RobotMotionCommand::BCM_LOCAL_VELOCITY:
@@ -372,8 +370,9 @@ private:
             static_cast<float>(command.velocity.x),
             static_cast<float>(command.velocity.y),
             static_cast<float>(command.velocity.theta),
-            static_cast<float>(command.limit_vel_linear),
-            static_cast<float>(command.limit_vel_angular)
+            // velocity commands carry acceleration limits
+            static_cast<float>(command.limit_acc_linear),
+            static_cast<float>(command.limit_acc_angular)
           };
           break;
         case ateam_msgs::msg::RobotMotionCommand::BCM_GLOBAL_ACCEL:
@@ -392,6 +391,22 @@ private:
             static_cast<float>(command.acceleration.theta),
           };
           break;
+        case ateam_msgs::msg::RobotMotionCommand::BCM_GLOBAL_ACCEL_OPEN_LOOP:
+          control_msg.body_control_mode = BCM_GLOBAL_ACCEL_OPEN_LOOP;
+          control_msg.cmd.global_acc_open_loop = {
+            static_cast<float>(command.acceleration.x),
+            static_cast<float>(command.acceleration.y),
+            static_cast<float>(command.acceleration.theta),
+          };
+          break;
+        case ateam_msgs::msg::RobotMotionCommand::BCM_LOCAL_ACCEL_OPEN_LOOP:
+          control_msg.body_control_mode = BCM_LOCAL_ACCEL_OPEN_LOOP;
+          control_msg.cmd.local_acc_open_loop = {
+            static_cast<float>(command.acceleration.x),
+            static_cast<float>(command.acceleration.y),
+            static_cast<float>(command.acceleration.theta),
+          };
+          break;
         case ateam_msgs::msg::RobotMotionCommand::BCM_HEADING_PIVOT:
           control_msg.body_control_mode = BCM_HEADING_PIVOT;
           control_msg.cmd.heading_pivot = {
@@ -401,8 +416,7 @@ private:
             static_cast<float>(command.pivot_orbit_radius),
             static_cast<float>(command.pivot_inset_angle),
             static_cast<PivotDirection>(command.pivot_direction),
-            static_cast<uint8_t>(command.pivot_compute_inset_angle),
-            {0, 0}
+            {0, 0, 0}
           };
           break;
         case ateam_msgs::msg::RobotMotionCommand::BCM_POINT_PIVOT:
@@ -415,8 +429,7 @@ private:
             static_cast<float>(command.pivot_orbit_radius),
             static_cast<float>(command.pivot_inset_angle),
             static_cast<PivotDirection>(command.pivot_direction),
-            static_cast<uint8_t>(command.pivot_compute_inset_angle),
-            {0, 0}
+            {0, 0, 0}
           };
           break;
         case ateam_msgs::msg::RobotMotionCommand::BCM_HEADING_LINE:
@@ -570,18 +583,32 @@ private:
       return;
     }
 
+    // Reuse an existing connection to the same robot address: a robot re-sending hellos
+    // (e.g. several queued during a link outage) must keep getting the same port. This
+    // also avoids destroying a connection while holding mutex_ (its receive thread may be
+    // waiting on it).
+    const bool reuse_connection = connections_[robot_id] != nullptr;
     RCLCPP_INFO(
-      get_logger(), "Creating connection for robot %d (%s:%d)", robot_id,
+      get_logger(), "%s connection for robot %d (%s:%d)",
+      reuse_connection ? "Reusing" : "Creating", robot_id,
       sender_address.c_str(), sender_port);
 
     motion_command_timestamps_[robot_id] = {};
     last_heartbeat_timestamps_[robot_id] = std::chrono::steady_clock::now();
     connection_states_[robot_id] = ConnectionState::Connecting;
-    connections_[hello_data.robot_id] = std::make_unique<ateam_common::BiDirectionalUDP>(
-      sender_address, sender_port,
-      std::bind(
-        &RadioBridgeNode::RobotIncomingPacketCallback, this, hello_data.robot_id,
-        std::placeholders::_1, std::placeholders::_2));
+    // Use the agreed robot listen port rather than the hello source port.
+    // Robots bind their data socket to this fixed port so software can reach them
+    // reliably. Compatible with ODIN (which also uses this port as its source port).
+    // Simulated robots share one host, so they listen on their hello source port instead.
+    const uint16_t robot_listen_port = get_parameter("use_hello_source_port").as_bool() ?
+      sender_port : static_cast<uint16_t>(get_parameter("discovery_port").as_int());
+    if (!reuse_connection) {
+      connections_[hello_data.robot_id] = std::make_unique<ateam_common::BiDirectionalUDP>(
+        sender_address, robot_listen_port,
+        std::bind(
+          &RadioBridgeNode::RobotIncomingPacketCallback, this, hello_data.robot_id,
+          std::placeholders::_1, std::placeholders::_2));
+    }
 
     HelloResponse response;
     response.port = connections_[hello_data.robot_id]->GetLocalPort();
@@ -592,7 +619,7 @@ private:
 
     const auto reply_packet = CreatePacket(CC_HELLO_RESP, response);
     discovery_receiver_.SendTo(
-      sender_address, sender_port,
+      sender_address, robot_listen_port,
       reinterpret_cast<const char *>(&reply_packet), GetPacketSize(reply_packet.header.command_code));
   }
 
