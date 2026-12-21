@@ -22,8 +22,10 @@
 #ifndef FIRMWARE_PARAMETER_SERVER_HPP_
 #define FIRMWARE_PARAMETER_SERVER_HPP_
 
+#include <functional>
 #include <mutex>
 #include <rclcpp/rclcpp.hpp>
+#include <ateam_software_communication/packets/radio.h>
 #include <ateam_software_communication/packets/robot_parameters.h>
 #include <ateam_msgs/srv/set_firmware_parameter.hpp>
 #include <ateam_msgs/srv/get_firmware_parameter.hpp>
@@ -35,15 +37,19 @@ namespace ateam_radio_bridge
 class FirmwareParameterServer
 {
 public:
-  explicit FirmwareParameterServer(rclcpp::Node & node, std::array<std::unique_ptr<ateam_common::BiDirectionalUDP>, 16>& connections);
+  /// Sends a parameter packet to one robot; false if the robot is not reachable.
+  using SendFunction = std::function<bool (int robot_id, const RadioPacket & packet)>;
+
+  /// `send` picks the link (radio or USB) for each robot.
+  FirmwareParameterServer(rclcpp::Node & node, SendFunction send);
 
   void HandleIncomingParameterPacket(const int robot_id, const ParameterCommand & packet);
 
 private:
   rclcpp::Logger logger_;
-  std::array<std::unique_ptr<ateam_common::BiDirectionalUDP>, 16>& connections_;
+  SendFunction send_;
   ParameterCommand response_;
-  int active_robot_id_;
+  int active_robot_id_ = -1;
   std::atomic_bool response_ready_ = false;
   std::mutex response_mutex_;
   std::condition_variable response_cv_;
@@ -52,6 +58,10 @@ private:
 
   void GetFirmwareParameterCallback(const ateam_msgs::srv::GetFirmwareParameter::Request::SharedPtr request, ateam_msgs::srv::GetFirmwareParameter::Response::SharedPtr response);
   void SetFirmwareParameterCallback(const ateam_msgs::srv::SetFirmwareParameter::Request::SharedPtr request, ateam_msgs::srv::SetFirmwareParameter::Response::SharedPtr response);
+
+  /// Send `command` to `robot_id` and wait for the reply. False (with
+  /// `reason` set) if the robot is unreachable, it times out, or it NACKs.
+  bool Exchange(int robot_id, const ParameterCommand & command, std::string & reason);
 
 };
 

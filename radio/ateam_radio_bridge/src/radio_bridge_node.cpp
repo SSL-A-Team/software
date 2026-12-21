@@ -20,7 +20,9 @@
 
 
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <optional>
 #include <numeric>
 #include <mutex>
 #include <thread>
@@ -31,6 +33,8 @@
 #include <ateam_radio_msgs/msg/basic_telemetry.hpp>
 #include <ateam_radio_msgs/msg/extended_telemetry.hpp>
 #include <ateam_radio_msgs/msg/error_telemetry.hpp>
+#include <ateam_radio_msgs/msg/bench_telemetry.hpp>
+#include <ateam_radio_msgs/msg/link_status.hpp>
 #include <ateam_radio_msgs/srv/get_firmware_parameter.hpp>
 #include <ateam_radio_msgs/srv/set_firmware_parameter.hpp>
 #include <ateam_radio_msgs/srv/send_robot_power_request.hpp>
@@ -49,6 +53,7 @@
 #include "ip_address_helpers.hpp"
 #include "nan_helpers.hpp"
 #include "firmware_parameter_server.hpp"
+#include "usb_link.hpp"
 
 // TODO(barulicm) add warning if we see another instance of this running via multicast
 
@@ -84,7 +89,7 @@ public:
       std::bind(&RadioBridgeNode::DiscoveryMessageCallback, this, std::placeholders::_1,
       std::placeholders::_2, std::placeholders::_3, std::placeholders::_4),
       declare_parameter<std::string>("net_interface_address", "")),
-    firmware_parameter_server_(*this, connections_)
+    firmware_parameter_server_(*this, std::bind_front(&RadioBridgeNode::SendParameterPacket, this))
   {
     declare_parameter<bool>("use_hello_source_port", false);
     std::fill(shutdown_requested_.begin(), shutdown_requested_.end(), false);
@@ -150,6 +155,8 @@ public:
 
     SetupVisionSubscribers(game_controller_listener_.GetTeamColor());
 
+    SetupUsbLink();
+
     RCLCPP_INFO(get_logger(), "Radio bridge node ready.");
   }
 
@@ -194,6 +201,32 @@ private:
   std::array<ConnectionState, 16> connection_states_;
   rclcpp::TimerBase::SharedPtr connection_check_timer_;
   rclcpp::TimerBase::SharedPtr command_send_timer_;
+
+  // USB bench link (usb_port parameter); see SetupUsbLink()
+  // robot id from the image's hello (or the usb_robot_id override); -1 until then
+  std::atomic_int usb_robot_id_ = -1;
+  int usb_robot_id_override_ = -1;
+  std::atomic_bool usb_id_clash_ = false;
+  std::atomic_uint64_t usb_dropped_packets_ = 0;
+  std::array<rclcpp::Publisher<ateam_radio_msgs::msg::BenchTelemetry>::SharedPtr,
+    16> bench_feedback_publishers_;
+  std::array<rclcpp::Publisher<ateam_radio_msgs::msg::LinkStatus>::SharedPtr,
+    16> link_status_publishers_;
+  // used instead of the normal robot topics while a radio connection holds the same id
+  struct BenchNamespacePublishers
+  {
+    rclcpp::Publisher<ateam_radio_msgs::msg::BasicTelemetry>::SharedPtr basic;
+    rclcpp::Publisher<ateam_radio_msgs::msg::ExtendedTelemetry>::SharedPtr extended;
+    rclcpp::Publisher<ateam_radio_msgs::msg::BenchTelemetry>::SharedPtr bench;
+    rclcpp::Publisher<ateam_radio_msgs::msg::ErrorTelemetry>::SharedPtr error;
+  };
+  std::mutex bench_namespace_mutex_;
+  std::array<std::optional<BenchNamespacePublishers>, 16> bench_namespace_publishers_;
+  rclcpp::TimerBase::SharedPtr link_status_timer_;
+  UsbLink::Stats last_usb_stats_;
+  std::chrono::steady_clock::time_point last_usb_stats_time_;
+  // last, so its thread stops before anything it publishes to is destroyed
+  std::unique_ptr<UsbLink> usb_link_;
 
   void MotionCommandCallback(
     const ateam_msgs::msg::RobotMotionCommand::SharedPtr command_msg,
@@ -717,6 +750,232 @@ private:
           get_logger(), "Ignoring telemetry message from robot %d. Unsupported command code: %d",
           robot_id, packet.header.command_code);
         return;
+    }
+  }
+
+  /**
+   * A robot on the bench over USB (usb_port, e.g. /dev/ateam_bench; empty is
+   * off). Its packets publish on the normal per-robot topics, so layouts,
+   * converters and bags work as they do over radio, and the firmware parameter
+   * services reach it. The robot id comes from the image's HelloRequest; the
+   * link sends nothing back. If a radio connection holds the same id, the USB
+   * packets publish under ~/bench/robotN/ instead, so the streams never mix.
+   */
+  void SetupUsbLink()
+  {
+    const auto usb_port = declare_parameter<std::string>("usb_port", "");
+    usb_robot_id_override_ = declare_parameter<int>("usb_robot_id", -1);
+
+    ateam_common::indexed_topic_helpers::create_indexed_publishers<ateam_radio_msgs::msg::BenchTelemetry>(
+      bench_feedback_publishers_,
+      "~/robot_feedback/bench/robot",
+      rclcpp::SystemDefaultsQoS(),
+      this);
+
+    ateam_common::indexed_topic_helpers::create_indexed_publishers<ateam_radio_msgs::msg::LinkStatus>(
+      link_status_publishers_,
+      "~/robot_link_status/robot",
+      rclcpp::SystemDefaultsQoS(),
+      this);
+
+    if (usb_port.empty()) {
+      return;
+    }
+    if (usb_robot_id_override_ >= static_cast<int>(connections_.size())) {
+      RCLCPP_ERROR(get_logger(), "usb_robot_id %d is out of range; ignoring it.", usb_robot_id_override_);
+      usb_robot_id_override_ = -1;
+    }
+    last_usb_stats_time_ = std::chrono::steady_clock::now();
+    usb_link_ = std::make_unique<UsbLink>(usb_port, get_logger(),
+        std::bind_front(&RadioBridgeNode::UsbIncomingPacketCallback, this));
+    link_status_timer_ = create_wall_timer(std::chrono::seconds(1),
+        std::bind(&RadioBridgeNode::PublishUsbLinkStatus, this));
+  }
+
+  bool SendParameterPacket(const int robot_id, const RadioPacket & packet)
+  {
+    if (usb_link_ && usb_robot_id_ == robot_id) {
+      return usb_link_->Send(packet);
+    }
+    if (robot_id < 0 || robot_id >= static_cast<int>(connections_.size()) || !connections_[robot_id]) {
+      return false;
+    }
+    connections_[robot_id]->send(
+      reinterpret_cast<const uint8_t *>(&packet),
+      GetPacketSize(packet.header.command_code));
+    return true;
+  }
+
+  BenchNamespacePublishers & GetBenchNamespacePublishers(const int robot_id)
+  {
+    std::lock_guard lock(bench_namespace_mutex_);
+    auto & slot = bench_namespace_publishers_[robot_id];
+    if (!slot) {
+      const auto prefix = "~/bench/robot"s + std::to_string(robot_id) + "/robot_feedback/";
+      const auto qos = rclcpp::SystemDefaultsQoS();
+      slot = BenchNamespacePublishers{
+        create_publisher<ateam_radio_msgs::msg::BasicTelemetry>(prefix + "basic", qos),
+        create_publisher<ateam_radio_msgs::msg::ExtendedTelemetry>(prefix + "extended", qos),
+        create_publisher<ateam_radio_msgs::msg::BenchTelemetry>(prefix + "bench", qos),
+        create_publisher<ateam_radio_msgs::msg::ErrorTelemetry>(prefix + "error", qos),
+      };
+    }
+    return *slot;
+  }
+
+  void UsbIncomingPacketCallback(const RadioPacket & packet)
+  {
+    std::string error;
+    const auto data_var = ExtractData(packet, error);
+    if (!error.empty()) {
+      ++usb_dropped_packets_;
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "USB link: ignoring packet. %s", error.c_str());
+      return;
+    }
+
+    if (packet.header.command_code == CC_HELLO_REQ) {
+      const auto & hello = std::get<HelloRequest>(data_var);
+      const uint32_t coms_hash = hello.coms_hash[0] << 24 | hello.coms_hash[1] << 16 |
+        hello.coms_hash[2] << 8 | hello.coms_hash[3];
+      if (coms_hash != ateam_radio_msgs::kComsHash) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
+          "USB link: packet version hash mismatch. Robot: %x  Local: %x. Ignoring the robot.",
+          coms_hash, ateam_radio_msgs::kComsHash);
+        usb_robot_id_ = -1;
+        return;
+      }
+      const int id = usb_robot_id_override_ >= 0 ? usb_robot_id_override_ : hello.robot_id;
+      if (id >= static_cast<int>(connections_.size())) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "USB link: invalid robot id %d", id);
+        usb_robot_id_ = -1;
+        return;
+      }
+      if (usb_robot_id_.exchange(id) != id) {
+        RCLCPP_INFO(get_logger(), "USB link: robot %d on %s%s", id, usb_link_->Device().c_str(),
+          usb_robot_id_override_ >= 0 ? " (usb_robot_id override)" : "");
+      }
+      return;
+    }
+
+    const int id = usb_robot_id_;
+    if (id < 0) {
+      ++usb_dropped_packets_;
+      return;  // waiting for a hello
+    }
+
+    bool clash;
+    {
+      const std::lock_guard lock(mutex_);
+      clash = connections_[id] != nullptr;
+    }
+    if (usb_id_clash_.exchange(clash) != clash) {
+      if (clash) {
+        RCLCPP_WARN(get_logger(), "USB link: robot %d is also connected over radio; "
+          "publishing USB data under ~/bench/robot%d/ instead.", id, id);
+      } else {
+        RCLCPP_INFO(get_logger(), "USB link: robot %d no longer on radio; publishing on the normal topics.", id);
+      }
+    }
+
+    switch (packet.header.command_code) {
+      case CC_TELEMETRY:
+        {
+          // bench images may hold a wheel in commutation lock on purpose, so no
+          // lock error here; the radio path keeps it
+          auto msg = ateam_radio_msgs::Convert(std::get<BasicTelemetry>(data_var));
+          if (clash) {
+            GetBenchNamespacePublishers(id).basic->publish(msg);
+          } else {
+            feedback_publishers_[id]->publish(msg);
+          }
+          break;
+        }
+      case CC_CONTROL_DEBUG_TELEMETRY:
+        {
+          auto msg = ateam_radio_msgs::Convert(std::get<ExtendedTelemetry>(data_var));
+          if (clash) {
+            GetBenchNamespacePublishers(id).extended->publish(msg);
+          } else {
+            motion_feedback_publishers_[id]->publish(msg);
+          }
+          break;
+        }
+      case CC_BENCH_TELEMETRY:
+        {
+          auto msg = ateam_radio_msgs::Convert(std::get<BenchTelemetry>(data_var));
+          if (clash) {
+            GetBenchNamespacePublishers(id).bench->publish(msg);
+          } else {
+            bench_feedback_publishers_[id]->publish(msg);
+          }
+          break;
+        }
+      case CC_ERROR_TELEMETRY:
+        {
+          const auto & telem = std::get<ErrorTelemetry>(data_var);
+          auto msg = ateam_radio_msgs::Convert(telem);
+          if (clash) {
+            GetBenchNamespacePublishers(id).error->publish(msg);
+          } else {
+            error_feedback_publishers_[id]->publish(msg);
+          }
+          RCLCPP_WARN(get_logger(), "Error message from robot %d over USB: %s", id, telem.error_message);
+          break;
+        }
+      case CC_ROBOT_PARAMETER_COMMAND:
+        firmware_parameter_server_.HandleIncomingParameterPacket(id, std::get<ParameterCommand>(data_var));
+        break;
+      default:
+        ++usb_dropped_packets_;
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
+          "USB link: ignoring unsupported command code %d", packet.header.command_code);
+        break;
+    }
+  }
+
+  void PublishUsbLinkStatus()
+  {
+    const auto now = std::chrono::steady_clock::now();
+    const auto stats = usb_link_->GetStats();
+    usb_link_->ResetMaxTimestampStep();
+    const double dt = std::chrono::duration<double>(now - last_usb_stats_time_).count();
+
+    ateam_radio_msgs::msg::LinkStatus msg;
+    msg.link_type = ateam_radio_msgs::msg::LinkStatus::LINK_TYPE_USB;
+    msg.device = usb_link_->Device();
+    msg.port_open = stats.port_open;
+    msg.robot_id = usb_robot_id_;
+    msg.id_clash = usb_id_clash_;
+    if (dt > 0.0) {
+      msg.rx_packets_per_s = static_cast<float>((stats.rx_packets - last_usb_stats_.rx_packets) / dt);
+      msg.rx_bytes_per_s = static_cast<float>((stats.rx_bytes - last_usb_stats_.rx_bytes) / dt);
+    }
+    msg.max_timestamp_step_us = stats.max_timestamp_step_us;
+    msg.rx_packets = stats.rx_packets;
+    msg.tx_packets = stats.tx_packets;
+    msg.crc_errors = stats.crc_errors;
+    msg.framing_errors = stats.framing_errors;
+    msg.timestamp_gaps = stats.timestamp_gaps;
+    msg.dropped_packets = usb_dropped_packets_;
+    msg.reopens = stats.reopens;
+
+    if (stats.crc_errors != last_usb_stats_.crc_errors ||
+      stats.framing_errors != last_usb_stats_.framing_errors ||
+      stats.timestamp_gaps != last_usb_stats_.timestamp_gaps)
+    {
+      RCLCPP_WARN(get_logger(), "USB link: crc errors %lu (+%lu), framing errors %lu (+%lu), gaps %lu (+%lu)",
+        stats.crc_errors, stats.crc_errors - last_usb_stats_.crc_errors,
+        stats.framing_errors, stats.framing_errors - last_usb_stats_.framing_errors,
+        stats.timestamp_gaps, stats.timestamp_gaps - last_usb_stats_.timestamp_gaps);
+    }
+    last_usb_stats_ = stats;
+    last_usb_stats_time_ = now;
+
+    if (msg.robot_id >= 0) {
+      link_status_publishers_[msg.robot_id]->publish(msg);
+    } else {
+      RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 10000,
+        "USB link: %s %s, no hello yet", msg.device.c_str(), stats.port_open ? "open" : "not open");
     }
   }
 

@@ -15,11 +15,13 @@ find_package(ateam_software_communication REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 
 add_library(${PROJECT_NAME} SHARED
+  src/cobs.cpp
   src/firmware_parameter_server.cpp
   src/ip_address_helpers.cpp
   src/nan_helpers.cpp
   src/radio_bridge_node.cpp
   src/rnp_packet_helpers.cpp
+  src/usb_link.cpp
 )
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 20)
 target_include_directories(${PROJECT_NAME} PUBLIC src)
