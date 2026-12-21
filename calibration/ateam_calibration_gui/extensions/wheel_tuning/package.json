@@ -5,7 +5,7 @@
   "publisher": "ateam",
   "homepage": "https://github.com/SSL-A-Team/controls",
   "license": "MIT",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "./dist/extension.js",
   "keywords": ["lichtblick", "extension"],
   "scripts": {
