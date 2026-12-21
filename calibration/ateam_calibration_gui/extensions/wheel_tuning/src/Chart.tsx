@@ -14,6 +14,12 @@ export interface Series {
   mode?: "line" | "markers" | "both";
   dashed?: boolean;
   width?: number;
+  // half height of a vertical error bar at each point (e.g. 1 sd)
+  yErr?: number[];
+  // count behind each point, shown in the hover readout
+  n?: number[];
+  // leave out of the legend (e.g. the 2nd..nth trace of a group)
+  noLegend?: boolean;
 }
 
 export interface ChartProps {
@@ -120,7 +126,14 @@ export function Chart(props: ChartProps): ReactElement {
 
   const { xr, yr } = useMemo(() => {
     const xs = series.flatMap((s) => s.x);
-    const ys = series.flatMap((s) => s.y);
+    const ys = series.flatMap((s) =>
+      s.yErr
+        ? s.y.flatMap((y, i) => {
+            const e = s.yErr![i] ?? 0;
+            return Number.isFinite(e) && e > 0 ? [y - e, y + e] : [y];
+          })
+        : s.y,
+    );
     return {
       xr: props.xRange ?? extent(xs, logX),
       yr: props.yRange ?? extent(ys, logY),
@@ -166,6 +179,19 @@ export function Chart(props: ChartProps): ReactElement {
       if (mode !== "line") {
         markers.push(<circle key={i} cx={px} cy={py} r={3} fill={s.color} />);
       }
+      const e = s.yErr?.[i];
+      if (e !== undefined && Number.isFinite(e) && e > 0) {
+        const lo = logY ? Math.max(y - e, yr[0]) : y - e;
+        const y0 = ty(lo);
+        const y1 = ty(y + e);
+        markers.push(
+          <g key={`e${i}`} stroke={s.color} strokeWidth={1.2}>
+            <line x1={px} x2={px} y1={y0} y2={y1} />
+            <line x1={px - 4} x2={px + 4} y1={y0} y2={y0} />
+            <line x1={px - 4} x2={px + 4} y1={y1} y2={y1} />
+          </g>,
+        );
+      }
     }
     return (
       <g key={si}>
@@ -200,7 +226,11 @@ export function Chart(props: ChartProps): ReactElement {
       }
       if (best >= 0 && bestD < 30) {
         xv = s.x[best];
-        lines.push(`${s.name}: ${tickLabel(s.y[best]!)}`);
+        const e = s.yErr?.[best];
+        const n = s.n?.[best];
+        const err = e !== undefined && Number.isFinite(e) && e > 0 ? ` ± ${tickLabel(e)}` : "";
+        const count = n !== undefined && n > 1 ? ` (n=${n})` : "";
+        lines.push(`${s.name}: ${tickLabel(s.y[best]!)}${err}${count}`);
       }
     }
     if (xv !== undefined && lines.length > 0) {
@@ -282,7 +312,7 @@ export function Chart(props: ChartProps): ReactElement {
         </clipPath>
         <g clipPath={`url(#${clipId})`}>{paths}</g>
         <g>
-          {series.slice(0, 10).map((s, i) => (
+          {series.filter((s) => !s.noLegend).slice(0, 10).map((s, i) => (
             <g key={i} transform={`translate(${MARGIN.left + 8 + (i % 5) * 110},${MARGIN.top + 6 + Math.floor(i / 5) * 13})`}>
               <rect width={10} height={3} y={-3} fill={s.color} />
               <text x={14} fill={fg} fontSize={10}>

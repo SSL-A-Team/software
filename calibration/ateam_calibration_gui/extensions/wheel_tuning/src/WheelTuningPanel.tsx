@@ -165,6 +165,33 @@ function buildConfig(f: FormState, defaultRobot: number): SweepConfig {
   };
 }
 
+// Points that ran the same constants (the sweep's repeats), in plan order.
+function groupRepeats(points: readonly TuningPoint[]): TuningPoint[][] {
+  const groups = new Map<string, TuningPoint[]>();
+  for (const p of points) {
+    const g = p.gains;
+    const key = `${g.filter_len}/${g.kp}/${g.ki}/${g.ilim}/${g.anti_jitter}`;
+    const list = groups.get(key);
+    if (list) {
+      list.push(p);
+    } else {
+      groups.set(key, [p]);
+    }
+  }
+  return [...groups.values()];
+}
+
+// Mean and sample sd (NaN with fewer than two values).
+function meanSd(v: number[]): { mean: number; sd: number; n: number } {
+  const n = v.length;
+  if (n === 0) {
+    return { mean: NaN, sd: NaN, n };
+  }
+  const mean = v.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : NaN;
+  return { mean, sd, n };
+}
+
 function statusName(p: TuningPoint): string {
   return POINT_STATUS[p.status] ?? String(p.status);
 }
@@ -335,8 +362,29 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
     ];
   }, [live]);
 
+  // With rows selected, overlay those; otherwise every measured point,
+  // coloured by filter length, so the plots are never empty after a sweep.
+  const overlayAll = selected.length === 0;
+
   const stepSeries: Series[] = useMemo(() => {
     const out: Series[] = [];
+    if (overlayAll) {
+      const seen = new Set<number>();
+      measured.forEach((p, k) => {
+        const y = toArray(p.trace_measured_ma);
+        if (y.length === 0) {
+          return;
+        }
+        const x = y.map((_, i) => (i * p.trace_dt_us) / 1000 - 1);
+        if (k === 0) {
+          out.push({ name: "setpoint", color: "#888", x, y: toArray(p.trace_setpoint_ma), dashed: true });
+        }
+        const n = p.gains.filter_len;
+        out.push({ name: `N=${n}`, color: FILTER_COLORS[n] ?? "#888", x, y, width: 1, noLegend: seen.has(n) });
+        seen.add(n);
+      });
+      return out;
+    }
     selected.forEach((idx, k) => {
       const p = points[idx];
       if (!p) {
@@ -355,10 +403,28 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
       });
     });
     return out;
-  }, [selected, points]);
+  }, [selected, points, measured, overlayAll]);
 
-  const spectrumSeries: Series[] = useMemo(
-    () =>
+  const spectrumSeries: Series[] = useMemo(() => {
+    if (overlayAll) {
+      const seen = new Set<number>();
+      return measured
+        .filter((p) => p.spectrum_freq_hz.length > 0)
+        .map((p) => {
+          const n = p.gains.filter_len;
+          const s: Series = {
+            name: `N=${n}`,
+            color: FILTER_COLORS[n] ?? "#888",
+            x: toArray(p.spectrum_freq_hz),
+            y: toArray(p.spectrum_amp_ma),
+            width: 1,
+            noLegend: seen.has(n),
+          };
+          seen.add(n);
+          return s;
+        });
+    }
+    return (
       selected
         .map((idx, k) => {
           const p = points[idx];
@@ -371,24 +437,30 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
               }
             : undefined;
         })
-        .filter((s): s is NonNullable<typeof s> => s !== undefined),
-    [selected, points],
-  );
+        .filter((s): s is NonNullable<typeof s> => s !== undefined)
+    );
+  }, [selected, points, measured, overlayAll]);
 
   const summarySeries: Series[] = useMemo(() => {
     const out: Series[] = [];
     const getX = SUMMARY_X[summaryX].get;
     for (const n of FILTER_LENS) {
-      const pts = measured
-        .filter((p) => p.gains.filter_len === n)
-        .map((p) => [getX(p), p.metrics[summaryY]] as [number, number])
-        .sort((a, b) => a[0] - b[0]);
+      const groups = groupRepeats(measured.filter((p) => p.gains.filter_len === n));
+      const pts = groups
+        .map((g) => {
+          const ys = g.map((p) => p.metrics[summaryY]).filter(Number.isFinite);
+          return { x: getX(g[0]!), ...meanSd(ys) };
+        })
+        .filter((q) => q.n > 0)
+        .sort((a, b) => a.x - b.x);
       if (pts.length > 0) {
         out.push({
           name: `N=${n}`,
           color: FILTER_COLORS[n]!,
-          x: pts.map((q) => q[0]),
-          y: pts.map((q) => q[1]),
+          x: pts.map((q) => q.x),
+          y: pts.map((q) => q.mean),
+          yErr: pts.map((q) => q.sd),
+          n: pts.map((q) => q.n),
           mode: "both",
         });
       }
@@ -712,6 +784,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                   <tr>
                     {[
                       "#",
+                      "rep",
                       "N",
                       "kP/kI",
                       "Kp V/A",
@@ -752,6 +825,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                         }}
                       >
                         <td style={{ ...td, color: sel >= 0 ? OVERLAY_COLORS[sel % OVERLAY_COLORS.length] : undefined }}>{p.index}</td>
+                        <td style={td}>{p.repeat + 1}</td>
                         <td style={{ ...td, color: FILTER_COLORS[p.gains.filter_len] }}>{p.gains.filter_len}</td>
                         <td style={td}>
                           {p.gains.kp}/{p.gains.ki}
@@ -790,11 +864,13 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <div style={{ ...section, flex: "1 1 300px" }}>
-              <Chart title="step response (averaged)" series={stepSeries} xLabel="time from command (ms)" yLabel="current (mA)" dark={dark} />
+              <Chart
+                title={overlayAll ? "step response, all points (click rows to pick)" : "step response, selected"}
+                series={stepSeries} xLabel="time from command (ms)" yLabel="current (mA)" dark={dark} />
             </div>
             <div style={{ ...section, flex: "1 1 300px" }}>
               <Chart
-                title="hold spectrum"
+                title={overlayAll ? "hold spectrum, all points" : "hold spectrum, selected"}
                 series={spectrumSeries}
                 xLabel="frequency (Hz)"
                 yLabel="amplitude (mA)"
@@ -824,7 +900,10 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                   </option>
                 ))}
               </select>
-              <span style={{ opacity: 0.7 }}>model reference: PM (OS) vs model PM, or BW vs model crossover</span>
+              <span style={{ opacity: 0.7 }}>
+                {(sweep?.config.repeats ?? 1) > 1 ? "mean ± 1 sd across repeats · " : ""}
+                model reference: PM (OS) vs model PM, or BW vs model crossover
+              </span>
             </div>
             <Chart series={summarySeries} xLabel={SUMMARY_X[summaryX].label} yLabel={SUMMARY_Y[summaryY]} height={260} dark={dark} />
           </div>
