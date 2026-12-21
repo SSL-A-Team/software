@@ -11,6 +11,10 @@ metric across the sweep per filter length against the model.
 The panel only displays and calls services; the node does all conversion,
 bounds checking and analysis.
 
+**Full guide** (setup, safety, sweep fields, what each metric means, its
+limits, putting constants into firmware, results so far): `README.md` in
+the software repo's `calibration/ateam_calibration` package.
+
 ## Run
 
 On the bench machine, with the robot on USB running `bench-wheel-torque`:
