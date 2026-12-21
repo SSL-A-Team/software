@@ -52,6 +52,24 @@ def test_cut_short_last_plateau_is_dropped():
     assert r.steps == 4
 
 
+def test_board_timestamp_jitter_is_tolerated():
+    # the board's frame stamps wander by a few us in bursts (+-9 us seen)
+    frames = step_train_frames(800, 20, 10, 0.5, 2 * math.pi * 800)
+    for i, f in enumerate(frames):
+        f.timestamp_us += (3, -3, 9, -9, 0)[i % 5]
+    assert sa.analyze_steps(frames, 800).steps == 10
+
+
+def test_step_with_a_lost_frame_is_dropped():
+    frames = step_train_frames(800, 20, 10, 0.5, 2 * math.pi * 800)
+    # lose one frame inside the third plateau
+    lost = next(k for k in range(len(frames)) if frames[k].setpoint_ma == 800) + 2 * 20 + 3
+    del frames[lost]
+    r = sa.analyze_steps(frames, 800)
+    assert r.steps == 9
+    assert len(r.trace_measured_ma) == 11 * sa.SAMPLES_PER_FRAME
+
+
 def test_hold_noise_and_ripple():
     rng = np.random.default_rng(1)
     frames = []
