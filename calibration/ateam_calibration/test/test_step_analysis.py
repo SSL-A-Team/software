@@ -23,6 +23,12 @@ def step_train_frames(target, period_ms, cycles, zeta, wn, delay_s=0.0005):
             x = target * second_order_step(t_since, zeta, wn) if on else np.zeros(sa.SAMPLES_PER_FRAME)
             frames.append(sa.Frame(ts, target if on else 0, x))
             ts += sa.FRAME_US
+    # as the motor reports it: each frame's samples are the previous
+    # millisecond's block, so the step shows one frame after its echo (and the
+    # capture runs on past the last step until the bench disarms)
+    frames.append(sa.Frame(ts, 0, np.zeros(sa.SAMPLES_PER_FRAME)))
+    for f, prev in zip(reversed(frames), reversed([None] + frames[:-1])):
+        f.samples_ma = prev.samples_ma if prev is not None else np.zeros(sa.SAMPLES_PER_FRAME)
     return frames
 
 
@@ -70,6 +76,15 @@ def test_step_with_a_lost_frame_is_dropped():
     assert len(r.trace_measured_ma) == 11 * sa.SAMPLES_PER_FRAME
 
 
+def test_step_clamped_by_the_motor_uses_its_echo():
+    # asked for 900, the motor's lock clamp ran 800 and echoed 800
+    frames = step_train_frames(800, 20, 10, 0.5, 2 * math.pi * 800)
+    r = sa.analyze_steps(frames, 900)
+    assert r.steps == 10
+    assert r.target_ma == 800
+    assert abs(r.overshoot_pct - 16.3) < 1.0
+
+
 def test_hold_noise_and_ripple():
     rng = np.random.default_rng(1)
     frames = []
@@ -83,3 +98,10 @@ def test_hold_noise_and_ripple():
     assert abs(r.ripple_ma - 20) < 3
     assert abs(r.resistance_ohm - 0.875) < 0.01
     assert len(r.spectrum_amp_ma) <= sa.SPECTRUM_MAX_BINS
+
+
+def test_hold_clamped_by_the_motor_uses_its_echo():
+    frames = [sa.Frame(1000 * k, 800, np.full(sa.SAMPLES_PER_FRAME, 801.0)) for k in range(200)]
+    r = sa.analyze_hold(frames, 900, locked=False)
+    assert abs(r.mean_ma - 801) < 1e-9
+    assert abs(r.error_ma - 1) < 1e-9
