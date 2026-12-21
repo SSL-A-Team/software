@@ -26,9 +26,16 @@ using namespace std::string_literals;
 namespace ateam_radio_bridge
 {
 
-FirmwareParameterServer::FirmwareParameterServer(rclcpp::Node & node, std::array<std::unique_ptr<ateam_common::BiDirectionalUDP>, 16>& connections)
+namespace
+{
+// A bench MOTOR_CURRENT_PI exchange waits on the motor (up to 100 ms on the
+// board) before the board replies.
+constexpr auto kReplyTimeout = std::chrono::milliseconds(300);
+}  // namespace
+
+FirmwareParameterServer::FirmwareParameterServer(rclcpp::Node & node, SendFunction send)
   : logger_(node.get_logger()),
-    connections_(connections)
+    send_(std::move(send))
 {
   get_param_service_ = node.create_service<ateam_msgs::srv::GetFirmwareParameter>("get_firmware_param", std::bind(&FirmwareParameterServer::GetFirmwareParameterCallback, this, std::placeholders::_1, std::placeholders::_2));
   set_param_service_ = node.create_service<ateam_msgs::srv::SetFirmwareParameter>("set_firmware_param", std::bind(&FirmwareParameterServer::SetFirmwareParameterCallback, this, std::placeholders::_1, std::placeholders::_2));
@@ -57,28 +64,20 @@ void FirmwareParameterServer::GetFirmwareParameterCallback(const ateam_msgs::srv
       response->reason = "Invalid robot ID";
       return;
     }
-    if(!connections_[robot_id]) {
-      response->success = false;
-      response->reason = "Selected robot is not connected.";
-      return;
-    }
-    ParameterCommand command;
+    ParameterCommand command{};
     command.command_code = PCC_READ;
     command.parameter_name = static_cast<ParameterName>(request->parameter_id);
     command.data_format = GetParameterDataFormatForParameter(command.parameter_name);
-    const auto command_packet = CreatePacket(CC_ROBOT_PARAMETER_COMMAND, command);
-    std::unique_lock<std::mutex> lock{response_mutex_};
-    active_robot_id_ = robot_id;
-    response_ready_ = false;
-    connections_[robot_id]->send(
-      reinterpret_cast<const uint8_t *>(&command_packet),
-      GetPacketSize(command_packet.header.command_code));
-    if(!response_cv_.wait_for(lock, std::chrono::milliseconds(300), [this]{ return response_ready_.load(); })) {
+    // a read may carry selectors, e.g. the motor index of MOTOR_CURRENT_PI
+    const auto data_size = GetDataSizeForParameterFormat(command.data_format);
+    if(request->data.size() > data_size) {
       response->success = false;
-      response->reason = "Timed out waiting for reply.";
+      response->reason = "Too much data. At most "s + std::to_string(data_size) + " elements.";
       return;
     }
-    if(!CheckParameterPacketAck(response_, response->reason)) {
+    std::copy(request->data.begin(), request->data.end(), GetParameterDataForSetFormat(command));
+    if(!Exchange(robot_id, command, response->reason)) {
+      response->success = false;
       return;
     }
     RCLCPP_WARN_EXPRESSION(logger_, response_.parameter_name != command.parameter_name, "Got a parameter ACK for a different parameter than was asked for. Expected %d but got %d", command.parameter_name, response_.parameter_name);
@@ -101,12 +100,7 @@ void FirmwareParameterServer::SetFirmwareParameterCallback(const ateam_msgs::srv
       response->reason = "Invalid robot ID";
       return;
     }
-    if(!connections_[robot_id]) {
-      response->success = false;
-      response->reason = "Selected robot is not connected.";
-      return;
-    }
-    ParameterCommand command;
+    ParameterCommand command{};
     command.command_code = PCC_WRITE;
     command.parameter_name = static_cast<ParameterName>(request->parameter_id);
     command.data_format = GetParameterDataFormatForParameter(command.parameter_name);
@@ -118,19 +112,8 @@ void FirmwareParameterServer::SetFirmwareParameterCallback(const ateam_msgs::srv
     }
     float * data_slot = GetParameterDataForSetFormat(command);
     std::copy_n(request->data.begin(), data_size, data_slot);
-    const auto command_packet = CreatePacket(CC_ROBOT_PARAMETER_COMMAND, command);
-    std::unique_lock<std::mutex> lock{response_mutex_};
-    active_robot_id_ = robot_id;
-    response_ready_ = false;
-    connections_[robot_id]->send(
-      reinterpret_cast<const uint8_t *>(&command_packet),
-      GetPacketSize(command_packet.header.command_code));
-    if(!response_cv_.wait_for(lock, std::chrono::milliseconds(100), [this]{ return response_ready_.load(); })) {
+    if(!Exchange(robot_id, command, response->reason)) {
       response->success = false;
-      response->reason = "Timed out waiting for reply.";
-      return;
-    }
-    if(!CheckParameterPacketAck(response_, response->reason)) {
       return;
     }
     RCLCPP_WARN_EXPRESSION(logger_, response_.parameter_name != command.parameter_name, "Got a parameter ACK for a different parameter than was asked for. Expected %d but got %d", command.parameter_name, response_.parameter_name);
@@ -151,6 +134,26 @@ void FirmwareParameterServer::SetFirmwareParameterCallback(const ateam_msgs::srv
     response->reason = "Exception thrown: "s + e.what();
     return;
   }
+}
+
+bool FirmwareParameterServer::Exchange(const int robot_id, const ParameterCommand & command, std::string & reason)
+{
+  const auto command_packet = CreatePacket(CC_ROBOT_PARAMETER_COMMAND, command);
+  std::unique_lock<std::mutex> lock{response_mutex_};
+  active_robot_id_ = robot_id;
+  response_ready_ = false;
+  if(!send_(robot_id, command_packet)) {
+    active_robot_id_ = -1;
+    reason = "Selected robot is not connected.";
+    return false;
+  }
+  const bool replied = response_cv_.wait_for(lock, kReplyTimeout, [this]{ return response_ready_.load(); });
+  active_robot_id_ = -1;
+  if(!replied) {
+    reason = "Timed out waiting for reply.";
+    return false;
+  }
+  return CheckParameterPacketAck(response_, reason);
 }
 
 }  // namespace ateam_radio_bridge

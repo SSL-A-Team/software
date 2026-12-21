@@ -1,6 +1,9 @@
 # Request
 int32 robot_id
 int8 parameter_id
+# Optional selectors for a read, at most the parameter's value count; e.g.
+# [MOTOR_INDEX] for MOTOR_CURRENT_PI. Empty for most parameters.
+float32[] data
 
 int8 PARAM_ID_VEL_PID_X=0
 int8 PARAM_ID_VEL_PID_Y=1
