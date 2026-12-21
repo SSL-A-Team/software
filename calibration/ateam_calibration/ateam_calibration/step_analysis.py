@@ -35,6 +35,9 @@ import numpy as np
 SAMPLES_PER_FRAME = 20
 SAMPLE_RATE_HZ = 20_000
 FRAME_US = 1000
+# the board stamps each frame from its own loop, which wanders by a few us
+# (seen up to +-9 us, in bursts); a lost frame shows as a 2000 us step
+FRAME_JITTER_US = 250
 SETTLE_BAND = 0.05
 # the hold's first part is still settling from the step into it
 HOLD_SKIP_MS = 50
@@ -121,11 +124,15 @@ def _single_step(x: np.ndarray, target: float, t0: int) -> dict:
     return out
 
 
+def _next_frame(a: int, b: int) -> bool:
+    return abs(b - a - FRAME_US) <= FRAME_JITTER_US
+
+
 def _contiguous(frames, start: int, count: int) -> bool:
     if start < 0 or start + count > len(frames):
         return False
     ts = [frames[i].timestamp_us for i in range(start, start + count)]
-    return all(b - a == FRAME_US for a, b in zip(ts, ts[1:]))
+    return all(_next_frame(a, b) for a, b in zip(ts, ts[1:]))
 
 
 def analyze_steps(frames: list, target_ma: float) -> StepResult:
@@ -216,7 +223,7 @@ def analyze_hold(frames: list, target_ma: float, locked: bool) -> HoldResult:
     result = HoldResult()
     best, run = [], []
     for f in frames:
-        contiguous = run and f.timestamp_us - run[-1].timestamp_us == FRAME_US
+        contiguous = run and _next_frame(run[-1].timestamp_us, f.timestamp_us)
         if f.setpoint_ma == target_ma and (contiguous or not run):
             run.append(f)
         else:

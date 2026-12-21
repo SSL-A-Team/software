@@ -57,7 +57,7 @@ from ateam_radio_msgs.msg import BenchTelemetry, ExtendedTelemetry, LinkStatus
 import numpy as np
 import rclpy
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
-from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
@@ -101,6 +101,7 @@ ALIGN_PHASE_MARGIN_DEG = 60.0
 OFF_SETTLE_S = 0.05
 TELEMETRY_STALE_S = 0.5
 LIVE_FRAMES = 200
+TELEMETRY_DEPTH = 200
 SERVICE_TIMEOUT_S = 1.5
 
 
@@ -175,21 +176,34 @@ class WheelTuningNode(Node):
         self.status_started = 0.0
         self.result = None
 
-        telemetry_group = MutuallyExclusiveCallbackGroup()
+        # Telemetry arrives at 2000 messages/s (extended + bench, 1 kHz each).
+        # The multithreaded executor's per-callback overhead tops out near
+        # 1500/s and silently dropped half the bench messages, which left holes
+        # in every capture; a single threaded executor on its own node and
+        # thread keeps up with all of it.
+        # (no global arguments: a launch file's name= is a process wide
+        # __node remap and would give both nodes the same name; the topics
+        # come from parameters anyway)
+        self.telemetry_node = rclpy.create_node(
+            f'{self.get_name()}_telemetry', use_global_arguments=False)
+        self.telemetry_executor = SingleThreadedExecutor()
+        self.telemetry_executor.add_node(self.telemetry_node)
         service_group = ReentrantCallbackGroup()
         self.client_group = ReentrantCallbackGroup()
         timer_group = MutuallyExclusiveCallbackGroup()
 
+        tn = self.telemetry_node
         for i in range(16):
-            self.create_subscription(
+            tn.create_subscription(
                 ExtendedTelemetry, f'{ext_prefix}{i}',
-                lambda m, i=i: self._on_extended(i, m), 50, callback_group=telemetry_group)
-            self.create_subscription(
+                lambda m, i=i: self._on_extended(i, m), TELEMETRY_DEPTH)
+            tn.create_subscription(
                 BenchTelemetry, f'{bench_prefix}{i}',
-                lambda m, i=i: self._on_bench(i, m), 50, callback_group=telemetry_group)
-            self.create_subscription(
-                LinkStatus, f'{link_prefix}{i}', self._on_link_status, 10,
-                callback_group=telemetry_group)
+                lambda m, i=i: self._on_bench(i, m), TELEMETRY_DEPTH)
+            tn.create_subscription(LinkStatus, f'{link_prefix}{i}', self._on_link_status, 10)
+        self.telemetry_thread = threading.Thread(
+            target=self._spin_telemetry, name='telemetry', daemon=True)
+        self.telemetry_thread.start()
 
         self.set_client = self.create_client(
             SetFirmwareParameter, '/set_firmware_param', callback_group=self.client_group)
@@ -214,6 +228,12 @@ class WheelTuningNode(Node):
         self.get_logger().info(f'Wheel tuning ready; records in {self.record_dir}')
 
     # ------------------------------------------------------------------ telemetry
+
+    def _spin_telemetry(self):
+        try:
+            self.telemetry_executor.spin()
+        except ExternalShutdownException:
+            pass
 
     def _on_link_status(self, msg: LinkStatus):
         if msg.port_open and msg.robot_id >= 0:
@@ -702,7 +722,9 @@ class WheelTuningNode(Node):
         point.spectrum_amp_ma = hold.spectrum_amp_ma.astype(float).tolist()
         if steps.steps == 0:
             point.status = TuningPoint.STATUS_FAILED
-            point.reason = 'no complete steps in the telemetry'
+            expected = period * cycles
+            point.reason = (f'no complete steps in the telemetry ({len(frames)} frames '
+                            f'paired with bench telemetry, about {expected} expected)')
         else:
             point.status = TuningPoint.STATUS_OK
 
@@ -807,6 +829,10 @@ class WheelTuningNode(Node):
                 executor.spin_once(timeout_sec=0.05)
             else:
                 self.worker.join(timeout=0.05)
+        # the guard reads telemetry until the worker is done, so stop it last
+        self.telemetry_executor.shutdown(timeout_sec=1.0)
+        self.telemetry_thread.join(timeout=1.0)
+        self.telemetry_node.destroy_node()
 
 
 def main(args=None):
