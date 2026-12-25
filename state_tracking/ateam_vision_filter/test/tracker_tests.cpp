@@ -38,12 +38,32 @@ using ateam_vision_filter::World;
 namespace
 {
 
+using Clock = std::chrono::steady_clock;
+using DoubleSeconds = TrackerParameters::DoubleSeconds;
+
 constexpr double kTol = 1e-9;
 constexpr double kDt = 0.1;
 
-MeasurementFrame makeFrame(uint32_t camera_id)
+// Timing parameters with a wide window between a measurement expiring and the
+// object it measures expiring, so sleep-based tests are not sensitive to scheduling jitter
+TrackerParameters makeTimingParams()
+{
+  TrackerParameters params;
+  params.measurement_expiration_time = DoubleSeconds(0.05);
+  params.ball_expiration_time = DoubleSeconds(0.3);
+  params.robot_expiration_time = DoubleSeconds(0.3);
+  return params;
+}
+
+void sleepPast(DoubleSeconds duration)
+{
+  std::this_thread::sleep_for(duration + std::chrono::milliseconds(50));
+}
+
+MeasurementFrame makeFrame(uint32_t camera_id, Clock::time_point record_time = Clock::now())
 {
   MeasurementFrame frame;
+  frame.record_time = record_time;
   frame.camera_id = camera_id;
   frame.capture_time = 0.0;
   return frame;
@@ -51,41 +71,53 @@ MeasurementFrame makeFrame(uint32_t camera_id)
 
 void addBall(MeasurementFrame & frame, double x, double y)
 {
-  frame.ball.push_back(BallMeasurement{frame.camera_id, 0.0, Eigen::Vector2d{x, y}});
+  frame.ball.push_back(
+    BallMeasurement{frame.record_time, frame.camera_id, 0.0, Eigen::Vector2d{x, y}});
 }
 
 void addRobot(
   std::vector<RobotMeasurement> & robot_measurements, uint32_t camera_id, double x,
-  double y, double theta)
+  double y, double theta, Clock::time_point record_time = Clock::now())
 {
-  robot_measurements.push_back(RobotMeasurement{camera_id, 0.0, Eigen::Vector2d{x, y}, theta});
+  robot_measurements.push_back(
+    RobotMeasurement{record_time, camera_id, 0.0, Eigen::Vector2d{x, y}, theta});
 }
 
-MeasurementFrame makeBallFrame(uint32_t camera_id, double x, double y)
+MeasurementFrame makeBallFrame(
+  uint32_t camera_id, double x, double y,
+  Clock::time_point record_time = Clock::now())
 {
-  auto frame = makeFrame(camera_id);
+  auto frame = makeFrame(camera_id, record_time);
   addBall(frame, x, y);
   return frame;
 }
 
 MeasurementFrame makeBlueRobotFrame(
   uint32_t camera_id, std::size_t robot_id, double x, double y,
-  double theta)
+  double theta, Clock::time_point record_time = Clock::now())
 {
-  auto frame = makeFrame(camera_id);
-  addRobot(frame.blue_robots[robot_id], camera_id, x, y, theta);
+  auto frame = makeFrame(camera_id, record_time);
+  addRobot(frame.blue_robots[robot_id], camera_id, x, y, theta, record_time);
   return frame;
 }
 
-// Mirrors the node's update cycle: add frames, calculate, clear
+// Mirrors the node's update cycle: add frames, calculate, clear old measurements
 World step(Tracker & tracker, const std::vector<MeasurementFrame> & frames, double dt = kDt)
 {
   for (const auto & frame : frames) {
     tracker.add_frame(frame);
   }
   const auto world = tracker.calculate_world(dt);
-  tracker.clear_measurements();
+  tracker.clear_old_measurements();
   return world;
+}
+
+// Waits until all current measurements are older than the measurement expiration time
+// and removes them, as the node's next update cycle would
+void expireMeasurements(Tracker & tracker, const TrackerParameters & params)
+{
+  sleepPast(params.measurement_expiration_time);
+  tracker.clear_old_measurements();
 }
 
 void expectNoRobotsVisible(const World & world)
@@ -244,38 +276,68 @@ TEST(TrackerTests, BallMeasurementWithinThresholdAcceptedWhenVisible)
   EXPECT_NEAR(world.ball.position.x(), 0.8 * 1.7 + 0.2 * 0.8, kTol);
 }
 
-TEST(TrackerTests, BallStaysVisibleBeforeExpiration)
+TEST(TrackerTests, BallMeasurementReusedUntilMeasurementExpires)
 {
   Tracker tracker{TrackerParameters{}};
   auto world = step(tracker, {makeBallFrame(0, 1.0, 0.0)});
   ASSERT_TRUE(world.ball.visible);
-  const Eigen::Vector2d prev_position = world.ball.position;
 
+  // No new frames, but the measurement has not expired yet
+  world = step(tracker, {});
+  ASSERT_TRUE(world.ball.visible);
+  EXPECT_NEAR(world.ball.position.x(), 0.8 * 1.0 + 0.2 * 0.8, kTol);
+}
+
+TEST(TrackerTests, BallMeasurementsFromCamerasInDifferentCyclesAveraged)
+{
+  Tracker tracker{TrackerParameters{}};
+  auto world = step(tracker, {makeBallFrame(0, 1.0, 0.0)});
+  ASSERT_TRUE(world.ball.visible);
+
+  // Camera 0's measurement is still fresh, so it is averaged with camera 1's
+  world = step(tracker, {makeBallFrame(1, 1.4, 0.0)});
+  ASSERT_TRUE(world.ball.visible);
+  EXPECT_NEAR(world.ball.position.x(), 0.8 * 1.2 + 0.2 * 0.8, kTol);
+}
+
+TEST(TrackerTests, BallStaysVisibleAfterMeasurementExpiresBeforeBallExpires)
+{
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
+  auto world = step(tracker, {makeBallFrame(0, 1.0, 0.0)});
+  ASSERT_TRUE(world.ball.visible);
+  const Eigen::Vector2d prev_position = world.ball.position;
+  const Eigen::Vector2d prev_velocity = world.ball.velocity;
+
+  expireMeasurements(tracker, params);
   world = step(tracker, {});
   EXPECT_TRUE(world.ball.visible);
   EXPECT_TRUE(world.ball.position.isApprox(prev_position));
+  EXPECT_TRUE(world.ball.velocity.isApprox(prev_velocity));
 }
 
 TEST(TrackerTests, BallNotVisibleAfterExpiration)
 {
-  Tracker tracker{TrackerParameters{}};
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
   auto world = step(tracker, {makeBallFrame(0, 1.0, 0.0)});
   ASSERT_TRUE(world.ball.visible);
 
-  std::this_thread::sleep_for(TrackerParameters{}.ball_expiration_time +
-    std::chrono::milliseconds(50));
+  expireMeasurements(tracker, params);
+  sleepPast(params.ball_expiration_time);
   world = step(tracker, {});
   EXPECT_FALSE(world.ball.visible);
 }
 
 TEST(TrackerTests, BallReacquiredAnywhereAfterExpiration)
 {
-  Tracker tracker{TrackerParameters{}};
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
   auto world = step(tracker, {makeBallFrame(0, 1.0, 0.0)});
   ASSERT_TRUE(world.ball.visible);
 
-  std::this_thread::sleep_for(TrackerParameters{}.ball_expiration_time +
-    std::chrono::milliseconds(50));
+  expireMeasurements(tracker, params);
+  sleepPast(params.ball_expiration_time);
   world = step(tracker, {});
   ASSERT_FALSE(world.ball.visible);
 
@@ -446,13 +508,41 @@ TEST(TrackerTests, RobotMeasurementWithinThresholdAcceptedWhenVisible)
   EXPECT_NEAR(world.blue_robots[0].position.x(), 0.8 * 1.7 + 0.2 * 0.8, kTol);
 }
 
-TEST(TrackerTests, RobotStaysVisibleBeforeExpiration)
+TEST(TrackerTests, RobotMeasurementReusedUntilMeasurementExpires)
 {
   Tracker tracker{TrackerParameters{}};
   auto world = step(tracker, {makeBlueRobotFrame(0, 0, 1.0, 0.0, 1.0)});
   ASSERT_TRUE(world.blue_robots[0].visible);
+
+  // No new frames, but the measurement has not expired yet
+  world = step(tracker, {});
+  const auto & robot = world.blue_robots[0];
+  ASSERT_TRUE(robot.visible);
+  EXPECT_NEAR(robot.position.x(), 0.8 * 1.0 + 0.2 * 0.8, kTol);
+  EXPECT_NEAR(robot.theta, 0.8 * 1.0 + 0.2 * 0.8, kTol);
+}
+
+TEST(TrackerTests, RobotMeasurementsFromCamerasInDifferentCyclesAveraged)
+{
+  Tracker tracker{TrackerParameters{}};
+  auto world = step(tracker, {makeBlueRobotFrame(0, 2, 1.0, 0.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[2].visible);
+
+  // Camera 0's measurement is still fresh, so it is averaged with camera 1's
+  world = step(tracker, {makeBlueRobotFrame(1, 2, 1.1, 0.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[2].visible);
+  EXPECT_NEAR(world.blue_robots[2].position.x(), 0.8 * 1.05 + 0.2 * 0.8, kTol);
+}
+
+TEST(TrackerTests, RobotStaysVisibleAfterMeasurementExpiresBeforeRobotExpires)
+{
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
+  auto world = step(tracker, {makeBlueRobotFrame(0, 0, 1.0, 0.0, 1.0)});
+  ASSERT_TRUE(world.blue_robots[0].visible);
   const auto prev = world.blue_robots[0];
 
+  expireMeasurements(tracker, params);
   world = step(tracker, {});
   const auto & robot = world.blue_robots[0];
   EXPECT_TRUE(robot.visible);
@@ -463,23 +553,26 @@ TEST(TrackerTests, RobotStaysVisibleBeforeExpiration)
 
 TEST(TrackerTests, RobotNotVisibleAfterExpiration)
 {
-  Tracker tracker{TrackerParameters{}};
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
   auto world = step(tracker, {makeBlueRobotFrame(0, 0, 1.0, 0.0, 0.0)});
   ASSERT_TRUE(world.blue_robots[0].visible);
 
-  std::this_thread::sleep_for(
-    TrackerParameters{}.robot_expiration_time + std::chrono::milliseconds(50));
+  expireMeasurements(tracker, params);
+  sleepPast(params.robot_expiration_time);
   world = step(tracker, {});
   EXPECT_FALSE(world.blue_robots[0].visible);
 }
 
 TEST(TrackerTests, RobotFarMeasurementAcceptedAfterExpiration)
 {
-  Tracker tracker{TrackerParameters{}};
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
   auto world = step(tracker, {makeBlueRobotFrame(0, 0, 1.0, 0.0, 0.0)});
   ASSERT_TRUE(world.blue_robots[0].visible);
-  std::this_thread::sleep_for(
-    TrackerParameters{}.robot_expiration_time + std::chrono::milliseconds(50));
+
+  expireMeasurements(tracker, params);
+  sleepPast(params.robot_expiration_time);
   world = step(tracker, {});
   ASSERT_FALSE(world.blue_robots[0].visible);
 
@@ -488,11 +581,70 @@ TEST(TrackerTests, RobotFarMeasurementAcceptedAfterExpiration)
   EXPECT_NEAR(world.blue_robots[0].position.x(), 0.8 * 5.0 + 0.2 * 0.8, kTol);
 }
 
+TEST(TrackerTests, RobotExpiresWhenMeasurementsStayBeyondThreshold)
+{
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
+  auto world = step(tracker, {makeBlueRobotFrame(0, 0, 1.0, 0.0, 1.0)});
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  const auto prev = world.blue_robots[0];
+
+  // Rejected jumps count as not seeing the robot, so it is held until it expires
+  world = step(tracker, {makeBlueRobotFrame(0, 0, 5.0, 0.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  EXPECT_TRUE(world.blue_robots[0].position.isApprox(prev.position));
+  EXPECT_DOUBLE_EQ(world.blue_robots[0].theta, prev.theta);
+
+  // The far measurements keep arriving, but the robot still expires
+  sleepPast(params.robot_expiration_time);
+  world = step(tracker, {makeBlueRobotFrame(0, 0, 5.0, 0.0, 0.0)});
+  EXPECT_FALSE(world.blue_robots[0].visible);
+}
+
+TEST(TrackerTests, RobotReacquiredAtJumpedPositionAfterExpiration)
+{
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
+  auto world = step(tracker, {makeBlueRobotFrame(0, 0, 1.0, 0.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[0].visible);
+
+  world = step(tracker, {makeBlueRobotFrame(0, 0, 5.0, 0.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  sleepPast(params.robot_expiration_time);
+  world = step(tracker, {makeBlueRobotFrame(0, 0, 5.0, 0.0, 0.0)});
+  ASSERT_FALSE(world.blue_robots[0].visible);
+
+  // Once expired, the jumped position is accepted
+  world = step(tracker, {makeBlueRobotFrame(0, 0, 5.0, 0.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  EXPECT_NEAR(world.blue_robots[0].position.x(), 0.8 * 5.0 + 0.2 * 0.8, kTol);
+}
+
+TEST(TrackerTests, RobotExpiresWhenMeasurementsKeepDisagreeing)
+{
+  const auto params = makeTimingParams();
+  Tracker tracker{params};
+  auto world = step(tracker, {makeBlueRobotFrame(0, 5, 1.0, 1.0, 0.0)});
+  ASSERT_TRUE(world.blue_robots[5].visible);
+
+  // Disagreeing cameras count as not seeing the robot
+  const auto disagreeing_frames = [] {
+      return std::vector<MeasurementFrame>{
+      makeBlueRobotFrame(0, 5, 1.0, 1.0, 0.0),
+      makeBlueRobotFrame(1, 5, 1.5, 1.0, 0.0)};
+    };
+  world = step(tracker, disagreeing_frames());
+  ASSERT_TRUE(world.blue_robots[5].visible);
+  sleepPast(params.robot_expiration_time);
+  world = step(tracker, disagreeing_frames());
+  EXPECT_FALSE(world.blue_robots[5].visible);
+}
+
 // ----------------------------------------------------------------------------
-// clear_measurements
+// Measurement clearing and estimate reset
 // ----------------------------------------------------------------------------
 
-TEST(TrackerTests, ClearMeasurementsRemovesAllMeasurements)
+TEST(TrackerTests, ClearAllMeasurementsRemovesAllMeasurements)
 {
   Tracker tracker{TrackerParameters{}};
   auto frame = makeFrame(0);
@@ -500,11 +652,49 @@ TEST(TrackerTests, ClearMeasurementsRemovesAllMeasurements)
   addRobot(frame.blue_robots[0], 0, 1.0, 0.0, 0.0);
   addRobot(frame.yellow_robots[15], 0, -1.0, 0.0, 0.0);
   tracker.add_frame(frame);
-  tracker.clear_measurements();
+  tracker.clear_all_measurements();
 
   const auto world = tracker.calculate_world(kDt);
   EXPECT_FALSE(world.ball.visible);
   expectNoRobotsVisible(world);
+}
+
+TEST(TrackerTests, ClearOldMeasurementsRemovesExpiredMeasurements)
+{
+  Tracker tracker{TrackerParameters{}};
+  const auto old_time = Clock::now() - std::chrono::seconds(1);
+  auto frame = makeFrame(0, old_time);
+  addBall(frame, 1.0, 0.0);
+  addRobot(frame.blue_robots[0], 0, 1.0, 0.0, 0.0, old_time);
+  addRobot(frame.yellow_robots[15], 0, -1.0, 0.0, 0.0, old_time);
+  tracker.add_frame(frame);
+  tracker.clear_old_measurements();
+
+  const auto world = tracker.calculate_world(kDt);
+  EXPECT_FALSE(world.ball.visible);
+  expectNoRobotsVisible(world);
+}
+
+TEST(TrackerTests, ClearOldMeasurementsKeepsFreshMeasurements)
+{
+  Tracker tracker{TrackerParameters{}};
+  const auto old_time = Clock::now() - std::chrono::seconds(1);
+  auto old_frame = makeFrame(0, old_time);
+  addBall(old_frame, 3.0, 0.0);
+  addRobot(old_frame.blue_robots[0], 0, 3.0, 0.0, 0.0, old_time);
+  auto fresh_frame = makeFrame(1);
+  addBall(fresh_frame, 1.0, 0.0);
+  addRobot(fresh_frame.blue_robots[0], 1, 1.0, 0.0, 0.0);
+  tracker.add_frame(old_frame);
+  tracker.add_frame(fresh_frame);
+  tracker.clear_old_measurements();
+
+  // Only the fresh measurements remain, so nothing is averaged with the old ones
+  const auto world = tracker.calculate_world(kDt);
+  ASSERT_TRUE(world.ball.visible);
+  EXPECT_NEAR(world.ball.position.x(), 0.8, kTol);
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  EXPECT_NEAR(world.blue_robots[0].position.x(), 0.8, kTol);
 }
 
 TEST(TrackerTests, MeasurementsPersistWithoutClear)
@@ -519,4 +709,53 @@ TEST(TrackerTests, MeasurementsPersistWithoutClear)
   world = tracker.calculate_world(kDt);
   ASSERT_TRUE(world.ball.visible);
   EXPECT_NEAR(world.ball.position.x(), 0.8 * 1.0 + 0.2 * 0.8, kTol);
+}
+
+TEST(TrackerTests, ResetEstimateClearsEstimate)
+{
+  Tracker tracker{TrackerParameters{}};
+  auto frame = makeFrame(0);
+  addBall(frame, 1.0, 0.0);
+  addRobot(frame.blue_robots[0], 0, 1.0, 0.0, 1.0);
+  addRobot(frame.yellow_robots[15], 0, -1.0, 0.0, 1.0);
+  auto world = step(tracker, {frame});
+  ASSERT_TRUE(world.ball.visible);
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  ASSERT_TRUE(world.yellow_robots[15].visible);
+
+  // Mirrors the node's response to a team side change
+  tracker.clear_all_measurements();
+  tracker.reset_estimate();
+  world = tracker.calculate_world(kDt);
+  EXPECT_FALSE(world.ball.visible);
+  EXPECT_TRUE(world.ball.position.isZero());
+  EXPECT_TRUE(world.ball.velocity.isZero());
+  expectNoRobotsVisible(world);
+  EXPECT_TRUE(world.blue_robots[0].position.isZero());
+  EXPECT_DOUBLE_EQ(world.blue_robots[0].theta, 0.0);
+  EXPECT_TRUE(world.yellow_robots[15].position.isZero());
+}
+
+TEST(TrackerTests, FarMeasurementsAcceptedAfterResetEstimate)
+{
+  Tracker tracker{TrackerParameters{}};
+  auto frame = makeFrame(0);
+  addBall(frame, 1.0, 0.0);
+  addRobot(frame.blue_robots[0], 0, 1.0, 0.0, 0.0);
+  auto world = step(tracker, {frame});
+  ASSERT_TRUE(world.ball.visible);
+  ASSERT_TRUE(world.blue_robots[0].visible);
+
+  tracker.clear_all_measurements();
+  tracker.reset_estimate();
+
+  // Mirrored positions, far beyond the distance thresholds from the old estimates
+  auto mirrored_frame = makeFrame(0);
+  addBall(mirrored_frame, -5.0, 0.0);
+  addRobot(mirrored_frame.blue_robots[0], 0, -5.0, 0.0, 0.0);
+  world = step(tracker, {mirrored_frame});
+  ASSERT_TRUE(world.ball.visible);
+  EXPECT_NEAR(world.ball.position.x(), -4.0, kTol);
+  ASSERT_TRUE(world.blue_robots[0].visible);
+  EXPECT_NEAR(world.blue_robots[0].position.x(), -4.0, kTol);
 }

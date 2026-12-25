@@ -83,6 +83,8 @@ private:
   void update_robot_estimate(
     const std::vector<RobotMeasurement> & measurements, double delta_t,
     Robot & estimate, std::chrono::steady_clock::time_point & last_seen, uint8_t id);
+  Eigen::Vector2d robot_position_from_measurements(
+    const std::vector<RobotMeasurement> & measurements);
 };
 
 }  // namespace ateam_vision_filter

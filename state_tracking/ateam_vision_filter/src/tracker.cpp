@@ -197,7 +197,7 @@ void Tracker::update_robot_estimate(
   const auto dist_between = [](const auto & a, const auto & b) {
       return (a.position - b.position).norm();
     };
-  if(!measurements.empty()) {
+  if(visible) {
     for(auto a = 0uz; a < measurements.size() - 1; ++a) {
       for(auto b = a; b < measurements.size(); ++b) {
         if(dist_between(measurements[a],
@@ -208,20 +208,17 @@ void Tracker::update_robot_estimate(
       }
     }
   }
+
+  const auto new_pos = robot_position_from_measurements(measurements);
+  const auto jump_too_big = (new_pos - estimate.position).norm() > params_.robot_distance_threshold;
+  if(visible && estimate.visible && jump_too_big) {
+    visible = false;
+  }
+
   if(!visible) {
     if((now - last_seen) > params_.robot_expiration_time) {
       estimate.visible = false;
     }
-    return;
-  }
-
-  const auto pos_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
-      [](const auto & s, const auto & m){
-        return (s + m.position).eval();
-  });
-  const auto new_pos = (pos_sum / measurements.size()).eval();
-
-  if(estimate.visible && (new_pos - estimate.position).norm() > params_.robot_distance_threshold) {
     return;
   }
 
@@ -244,7 +241,22 @@ void Tracker::update_robot_estimate(
   alpha_filter_update(estimate.alpha, new_alpha, params_.robot_alpha);
 }
 
-void Tracker::reset_estimate() {
+Eigen::Vector2d Tracker::robot_position_from_measurements(
+  const std::vector<RobotMeasurement> & measurements)
+{
+  if(measurements.empty()) {
+    return Eigen::Vector2d::Zero();
+  }
+  // TODO(barulicm): lerp in overlaps between cameras
+  const auto pos_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
+      [](const auto & s, const auto & m){
+        return (s + m.position).eval();
+  });
+  return (pos_sum / measurements.size()).eval();
+}
+
+void Tracker::reset_estimate()
+{
   estimate_ = World{};
 }
 
