@@ -25,6 +25,7 @@ import {
   ListSweepsResponse,
   MAX_FREE_SETPOINT_MA,
   MAX_LOCKED_SETPOINT_MA,
+  THERMAL_GUARD_ABOVE_MA,
   POINT_STATUS,
   PreviewGainsResponse,
   SRV_LIST,
@@ -61,6 +62,7 @@ interface FormState {
   wheel: number;
   lockHall: number;
   setpointMa: string;
+  stepBaseMa: string;
   stepPeriodMs: string;
   stepCycles: string;
   holdMs: string;
@@ -86,6 +88,7 @@ const DEFAULT_FORM: FormState = {
   wheel: 0,
   lockHall: 1,
   setpointMa: "800",
+  stepBaseMa: "0",
   stepPeriodMs: "20",
   stepCycles: "20",
   holdMs: "300",
@@ -117,7 +120,8 @@ type SummaryY =
   | "noise_sd_ma"
   | "ripple_ma"
   | "error_ma"
-  | "delay_ms";
+  | "delay_ms"
+  | "fall_ms";
 
 const SUMMARY_X: Record<SummaryX, { label: string; get: (p: TuningPoint) => number }> = {
   kp_v_per_a: { label: "Kp (V/A)", get: (p) => p.gains.kp_v_per_a },
@@ -135,6 +139,7 @@ const SUMMARY_Y: Record<SummaryY, string> = {
   ripple_ma: "largest ripple (mA)",
   error_ma: "steady error (mA)",
   delay_ms: "motor applying step to 10% (ms)",
+  fall_ms: "fall 10-90 (ms)",
 };
 
 function buildConfig(f: FormState, defaultRobot: number): SweepConfig {
@@ -144,6 +149,7 @@ function buildConfig(f: FormState, defaultRobot: number): SweepConfig {
     wheel: f.wheel,
     commutation_lock_hall: f.lockHall,
     setpoint_ma: num(f.setpointMa),
+    step_base_ma: num(f.stepBaseMa),
     step_period_ms: Math.trunc(num(f.stepPeriodMs)),
     step_cycles: Math.trunc(num(f.stepCycles)),
     hold_ms: Math.trunc(num(f.holdMs)),
@@ -366,18 +372,23 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
   // coloured by filter length, so the plots are never empty after a sweep.
   const overlayAll = selected.length === 0;
 
-  const stepSeries: Series[] = useMemo(() => {
+  // rising steps, and with a step base the falling ones, from one builder
+  const buildSteps = (fall: boolean): Series[] => {
+    const meas = (p: TuningPoint) => toArray(fall ? p.trace_fall_measured_ma : p.trace_measured_ma);
+    const sp = (p: TuningPoint) => toArray(fall ? p.trace_fall_setpoint_ma : p.trace_setpoint_ma);
     const out: Series[] = [];
     if (overlayAll) {
       const seen = new Set<number>();
-      measured.forEach((p, k) => {
-        const y = toArray(p.trace_measured_ma);
+      let first = true;
+      measured.forEach((p) => {
+        const y = meas(p);
         if (y.length === 0) {
           return;
         }
         const x = y.map((_, i) => (i * p.trace_dt_us) / 1000 - 1);
-        if (k === 0) {
-          out.push({ name: "setpoint", color: "#888", x, y: toArray(p.trace_setpoint_ma), dashed: true });
+        if (first) {
+          out.push({ name: "setpoint", color: "#888", x, y: sp(p), dashed: true });
+          first = false;
         }
         const n = p.gains.filter_len;
         out.push({ name: `N=${n}`, color: FILTER_COLORS[n] ?? "#888", x, y, width: 1, noLegend: seen.has(n) });
@@ -387,13 +398,13 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
     }
     selected.forEach((idx, k) => {
       const p = points[idx];
-      if (!p) {
+      const y = p ? meas(p) : [];
+      if (!p || y.length === 0) {
         return;
       }
-      const y = toArray(p.trace_measured_ma);
       const x = y.map((_, i) => (i * p.trace_dt_us) / 1000 - 1);
-      if (k === 0) {
-        out.push({ name: "setpoint", color: "#888", x, y: toArray(p.trace_setpoint_ma), dashed: true });
+      if (!out.some((q) => q.name === "setpoint")) {
+        out.push({ name: "setpoint", color: "#888", x, y: sp(p), dashed: true });
       }
       out.push({
         name: `#${p.index} N${p.gains.filter_len} ${p.gains.kp}/${p.gains.ki}`,
@@ -403,7 +414,10 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
       });
     });
     return out;
-  }, [selected, points, measured, overlayAll]);
+  };
+  const stepSeries: Series[] = useMemo(() => buildSteps(false), [selected, points, measured, overlayAll]);
+  const fallSeries: Series[] = useMemo(() => buildSteps(true), [selected, points, measured, overlayAll]);
+  const hasFalls = fallSeries.some((s) => s.name !== "setpoint");
 
   const spectrumSeries: Series[] = useMemo(() => {
     if (overlayAll) {
@@ -448,7 +462,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
       const groups = groupRepeats(measured.filter((p) => p.gains.filter_len === n));
       const pts = groups
         .map((g) => {
-          const ys = g.map((p) => p.metrics[summaryY]).filter(Number.isFinite);
+          const ys = g.map((p) => p.metrics[summaryY] ?? NaN).filter(Number.isFinite);
           return { x: getX(g[0]!), ...meanSd(ys) };
         })
         .filter((q) => q.n > 0)
@@ -574,7 +588,12 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
             </div>
             <div style={row}>
               {field("setpoint mA", <input style={input} value={form.setpointMa} onChange={(e) => update("setpointMa", e.target.value)} />)}
-              <span style={{ opacity: 0.7 }}>max {setpointCeiling}</span>
+              <span style={{ opacity: 0.7 }}>
+                max {setpointCeiling}
+                {locked && Number(form.setpointMa) > THERMAL_GUARD_ABOVE_MA ? "; heating guard on, needs a hold" : ""}
+              </span>
+              {field("step base mA", <input style={input} value={form.stepBaseMa} onChange={(e) => update("stepBaseMa", e.target.value)} />)}
+              <span style={{ opacity: 0.7 }}>{Number(form.stepBaseMa) > 0 ? "node timed, rise and fall" : "0: from off"}</span>
               {field("step period ms", <input style={input} value={form.stepPeriodMs} onChange={(e) => update("stepPeriodMs", e.target.value)} />)}
               {field("steps", <input style={input} value={form.stepCycles} onChange={(e) => update("stepCycles", e.target.value)} />)}
             </div>
@@ -797,11 +816,13 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                       "PM (OS)",
                       "settle ms",
                       "delay ms",
+                      "fall ms",
                       "sd 1ms",
                       "sd",
                       "ripple",
                       "err mA",
                       "R ohm",
+                      "R +%",
                       "status",
                     ].map((h) => (
                       <th key={h} style={th}>
@@ -843,6 +864,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                         <td style={td}>{fmt(m.est_phase_margin_deg, 0)}</td>
                         <td style={td}>{fmt(m.settle_ms, 1)}</td>
                         <td style={td}>{fmt(m.delay_ms, 2)}</td>
+                        <td style={td}>{fmt(m.fall_ms, 2)}</td>
                         <td style={td}>{fmt(m.noise_sd_1ms_ma, 1)}</td>
                         <td style={td}>{fmt(m.noise_sd_ma, 1)}</td>
                         <td style={td}>
@@ -850,6 +872,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                         </td>
                         <td style={td}>{fmt(m.error_ma, 1)}</td>
                         <td style={td}>{fmt(m.resistance_ohm, 3)}</td>
+                        <td style={td}>{fmt(m.resistance_rise_pct, 1)}</td>
                         <td style={{ ...td, textAlign: "left" }} title={p.reason}>
                           {statusName(p)}
                           {p.reason ? `: ${p.reason}` : ""}
@@ -868,6 +891,13 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                 title={overlayAll ? "step response, all points (click rows to pick)" : "step response, selected"}
                 series={stepSeries} xLabel="time from the motor applying the step (ms)" yLabel="current (mA)" dark={dark} />
             </div>
+            {hasFalls && (
+              <div style={{ ...section, flex: "1 1 300px" }}>
+                <Chart
+                  title={overlayAll ? "falling step, all points" : "falling step, selected"}
+                  series={fallSeries} xLabel="time from the motor applying the step (ms)" yLabel="current (mA)" dark={dark} />
+              </div>
+            )}
             <div style={{ ...section, flex: "1 1 300px" }}>
               <Chart
                 title={overlayAll ? "hold spectrum, all points" : "hold spectrum, selected"}

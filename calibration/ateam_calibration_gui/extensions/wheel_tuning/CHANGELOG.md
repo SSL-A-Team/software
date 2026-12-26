@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Step base field: above 0 the bench's step train steps between the base and
+  the setpoint, and the falling step gets its own plot and metrics (fall
+  10-90, in the table and the across-sweep plot).
+- Locked setpoints up to 2400 mA; above 800 mA the panel notes the winding
+  resistance guard, and the table shows each point's resistance rise.
+
 ## 0.2.1
 
 - Step times are from the motor applying the step (the node now aligns on

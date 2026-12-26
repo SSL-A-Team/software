@@ -31,7 +31,10 @@ then add the **Wheel Tuning** panel.
 ## Using it
 
 1. Pick the wheel and whether to lock commutation (locked: the rotor holds
-   still, up to 800 mA; free: up to 400 mA and the wheel will spin).
+   still, up to 2400 mA, and above 800 mA every point needs a hold so the
+   node can watch the winding resistance for heating; free: up to 400 mA
+   and the wheel will spin). A step base above 0 steps between the base and
+   the setpoint instead of from off, and measures the falling step too.
 2. Choose filter lengths and gains: either model phase margin targets (the
    node computes Kp per filter length) or a Kp grid; PI zeros default to the
    model's R/L pole.

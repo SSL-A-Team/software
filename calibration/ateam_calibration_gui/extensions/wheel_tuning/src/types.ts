@@ -11,7 +11,9 @@ export const WHEEL_NAMES = ["FL", "BL", "BR", "FR"] as const;
 export const FILTER_LENS = [2, 4, 8, 16, 32] as const;
 
 export const MAX_FREE_SETPOINT_MA = 400;
-export const MAX_LOCKED_SETPOINT_MA = 800;
+export const MAX_LOCKED_SETPOINT_MA = 2400;
+// locked above this, the node watches the winding resistance and needs a hold
+export const THERMAL_GUARD_ABOVE_MA = 800;
 
 export const TOPIC_STATUS = "/wheel_tuning/status";
 export const TOPIC_SWEEP = "/wheel_tuning/sweep";
@@ -55,6 +57,12 @@ export interface StepMetrics {
   est_phase_margin_deg: number;
   rise_ms_sd: number;
   overshoot_pct_sd: number;
+  // with a step base; absent in older records
+  fall_steps?: number;
+  fall_delay_ms?: number;
+  fall_ms?: number;
+  fall_overshoot_pct?: number;
+  fall_settle_ms?: number;
   mean_ma: number;
   error_ma: number;
   noise_sd_ma: number;
@@ -63,6 +71,7 @@ export interface StepMetrics {
   ripple_ma: number;
   vcmd_mv: number;
   resistance_ohm: number;
+  resistance_rise_pct?: number;
   max_speed_rads: number;
 }
 
@@ -79,6 +88,8 @@ export interface TuningPoint {
   trace_dt_us: number;
   trace_setpoint_ma: NumArray;
   trace_measured_ma: NumArray;
+  trace_fall_setpoint_ma?: NumArray;
+  trace_fall_measured_ma?: NumArray;
   spectrum_freq_hz: NumArray;
   spectrum_amp_ma: NumArray;
 }
@@ -91,6 +102,7 @@ export interface SweepConfig {
   wheel: number;
   commutation_lock_hall: number;
   setpoint_ma: number;
+  step_base_ma: number;
   step_period_ms: number;
   step_cycles: number;
   hold_ms: number;
