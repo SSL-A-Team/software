@@ -27,9 +27,13 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <limits>
+#include <span>
+#include <stdexcept>
 
 #include "cobs.hpp"
 #include "rnp_packet_helpers.hpp"
@@ -41,7 +45,7 @@ namespace
 {
 constexpr auto kReopenPeriod = std::chrono::milliseconds(500);
 constexpr int kPollTimeoutMs = 100;
-// a board that stops reading must not hold the port (and its reader) for long
+// give up on a board that stops reading, so it can't hold the port
 constexpr auto kSendTimeout = std::chrono::milliseconds(100);
 // a frame longer than the largest packet plus COBS overhead is garbage
 constexpr std::size_t kMaxFrameSize = sizeof(RadioPacket) + sizeof(RadioPacket) / 254 + 2;
@@ -67,7 +71,7 @@ UsbLink::~UsbLink()
 bool UsbLink::Send(const RadioPacket & packet)
 {
   const auto size = sizeof(RadioHeader) + packet.header.data_length;
-  auto encoded = cobs::Encode(reinterpret_cast<const uint8_t *>(&packet), size);
+  const auto encoded = cobs::Encode({reinterpret_cast<const uint8_t *>(&packet), size});
   // a leading delimiter ends any partial frame the board holds
   std::vector<uint8_t> frame;
   frame.reserve(encoded.size() + 2);
@@ -89,7 +93,7 @@ bool UsbLink::Send(const RadioPacket & packet)
       }
       if (errno == EAGAIN) {
         if (std::chrono::steady_clock::now() >= deadline) {
-          // the frame's leading delimiter lets the board resync on the next one
+          // the next frame's leading delimiter resyncs the board
           RCLCPP_WARN(logger_, "USB link %s: write timed out; the board is not reading",
             device_.c_str());
           return false;
@@ -245,7 +249,7 @@ void UsbLink::Run()
 
 void UsbLink::HandleFrame(const std::vector<uint8_t> & frame)
 {
-  const auto decoded = cobs::Decode(frame.data(), frame.size());
+  const auto decoded = cobs::Decode(frame);
   auto framing_error = [this] {
       std::lock_guard lock(stats_mutex_);
       ++stats_.framing_errors;
@@ -256,7 +260,7 @@ void UsbLink::HandleFrame(const std::vector<uint8_t> & frame)
   }
 
   RadioPacket packet{};
-  std::copy(decoded->begin(), decoded->end(), reinterpret_cast<uint8_t *>(&packet));
+  std::memcpy(&packet, decoded->data(), decoded->size());
   if (packet.header.data_length != decoded->size() - sizeof(RadioHeader)) {
     framing_error();
     return;
@@ -284,7 +288,7 @@ void UsbLink::HandleFrame(const std::vector<uint8_t> & frame)
       const uint64_t ts = (static_cast<uint64_t>(ext.timestamp_us_hi) << 32) | ext.timestamp_us_lo;
       if (last_extended_timestamp_us_ != 0 && ts > last_extended_timestamp_us_) {
         const auto step = static_cast<uint32_t>(std::min<uint64_t>(ts - last_extended_timestamp_us_,
-          UINT32_MAX));
+          std::numeric_limits<uint32_t>::max()));
         stats_.max_timestamp_step_us = std::max(stats_.max_timestamp_step_us, step);
         if (step > kGapThresholdUs) {
           ++stats_.timestamp_gaps;

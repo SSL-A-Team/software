@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cinttypes>
 #include <optional>
 #include <numeric>
 #include <mutex>
@@ -755,11 +756,10 @@ private:
 
   /**
    * A robot on the bench over USB (usb_port, e.g. /dev/ateam_bench; empty is
-   * off). Its packets publish on the normal per-robot topics, so layouts,
-   * converters and bags work as they do over radio, and the firmware parameter
-   * services reach it. The robot id comes from the image's HelloRequest; the
-   * link sends nothing back. If a radio connection holds the same id, the USB
-   * packets publish under ~/bench/robotN/ instead, so the streams never mix.
+   * off). Its packets publish on the normal per-robot topics and the firmware
+   * parameter services reach it. The robot id comes from the image's hello. If
+   * a radio connection holds the same id, USB packets publish under
+   * ~/bench/robotN/ instead.
    */
   void SetupUsbLink()
   {
@@ -789,7 +789,7 @@ private:
     usb_link_ = std::make_unique<UsbLink>(usb_port, get_logger(),
         std::bind_front(&RadioBridgeNode::UsbIncomingPacketCallback, this));
     link_status_timer_ = create_wall_timer(std::chrono::seconds(1),
-        std::bind(&RadioBridgeNode::PublishUsbLinkStatus, this));
+        [this] {PublishUsbLinkStatus();});
   }
 
   bool SendParameterPacket(const int robot_id, const RadioPacket & packet)
@@ -882,45 +882,28 @@ private:
     switch (packet.header.command_code) {
       case CC_TELEMETRY:
         {
-          // bench images may hold a wheel in commutation lock on purpose, so no
-          // lock error here; the radio path keeps it
-          auto msg = ateam_radio_msgs::Convert(std::get<BasicTelemetry>(data_var));
-          if (clash) {
-            GetBenchNamespacePublishers(id).basic->publish(msg);
-          } else {
-            feedback_publishers_[id]->publish(msg);
-          }
+          // no commutation lock error: bench images lock wheels on purpose
+          (clash ? GetBenchNamespacePublishers(id).basic : feedback_publishers_[id])->publish(
+            ateam_radio_msgs::Convert(std::get<BasicTelemetry>(data_var)));
           break;
         }
       case CC_CONTROL_DEBUG_TELEMETRY:
         {
-          auto msg = ateam_radio_msgs::Convert(std::get<ExtendedTelemetry>(data_var));
-          if (clash) {
-            GetBenchNamespacePublishers(id).extended->publish(msg);
-          } else {
-            motion_feedback_publishers_[id]->publish(msg);
-          }
+          (clash ? GetBenchNamespacePublishers(id).extended : motion_feedback_publishers_[id])->publish(
+            ateam_radio_msgs::Convert(std::get<ExtendedTelemetry>(data_var)));
           break;
         }
       case CC_BENCH_TELEMETRY:
         {
-          auto msg = ateam_radio_msgs::Convert(std::get<BenchTelemetry>(data_var));
-          if (clash) {
-            GetBenchNamespacePublishers(id).bench->publish(msg);
-          } else {
-            bench_feedback_publishers_[id]->publish(msg);
-          }
+          (clash ? GetBenchNamespacePublishers(id).bench : bench_feedback_publishers_[id])->publish(
+            ateam_radio_msgs::Convert(std::get<BenchTelemetry>(data_var)));
           break;
         }
       case CC_ERROR_TELEMETRY:
         {
           const auto & telem = std::get<ErrorTelemetry>(data_var);
-          auto msg = ateam_radio_msgs::Convert(telem);
-          if (clash) {
-            GetBenchNamespacePublishers(id).error->publish(msg);
-          } else {
-            error_feedback_publishers_[id]->publish(msg);
-          }
+          (clash ? GetBenchNamespacePublishers(id).error : error_feedback_publishers_[id])->publish(
+            ateam_radio_msgs::Convert(telem));
           RCLCPP_WARN(get_logger(), "Error message from robot %d over USB: %s", id, telem.error_message);
           break;
         }
@@ -965,7 +948,8 @@ private:
       stats.framing_errors != last_usb_stats_.framing_errors ||
       stats.timestamp_gaps != last_usb_stats_.timestamp_gaps)
     {
-      RCLCPP_WARN(get_logger(), "USB link: crc errors %lu (+%lu), framing errors %lu (+%lu), gaps %lu (+%lu)",
+      RCLCPP_WARN(get_logger(), "USB link: crc errors %" PRIu64 " (+%" PRIu64 "), framing errors %"
+        PRIu64 " (+%" PRIu64 "), gaps %" PRIu64 " (+%" PRIu64 ")",
         stats.crc_errors, stats.crc_errors - last_usb_stats_.crc_errors,
         stats.framing_errors, stats.framing_errors - last_usb_stats_.framing_errors,
         stats.timestamp_gaps, stats.timestamp_gaps - last_usb_stats_.timestamp_gaps);

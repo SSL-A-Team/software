@@ -25,22 +25,22 @@
 namespace ateam_radio_bridge::cobs
 {
 
-std::vector<uint8_t> Encode(const uint8_t * data, std::size_t size)
+std::vector<uint8_t> Encode(std::span<const uint8_t> data)
 {
   std::vector<uint8_t> out;
-  out.reserve(size + size / 254 + 2);
-  std::size_t code_index = out.size();
+  out.reserve(data.size() + data.size() / 254 + 2);
+  std::size_t code_index = 0;
   out.push_back(0);
   uint8_t code = 1;
-  for (std::size_t i = 0; i < size; ++i) {
-    if (data[i] == 0) {
+  for (const uint8_t b : data) {
+    if (b == 0) {
       out[code_index] = code;
       code_index = out.size();
       out.push_back(0);
       code = 1;
       continue;
     }
-    out.push_back(data[i]);
+    out.push_back(b);
     ++code;
     if (code == 0xFF) {
       out[code_index] = code;
@@ -53,26 +53,23 @@ std::vector<uint8_t> Encode(const uint8_t * data, std::size_t size)
   return out;
 }
 
-std::optional<std::vector<uint8_t>> Decode(const uint8_t * data, std::size_t size)
+std::optional<std::vector<uint8_t>> Decode(std::span<const uint8_t> frame)
 {
-  // 0x00 is the delimiter, so it never appears inside a frame
-  if (std::find(data, data + size, 0) != data + size) {
+  if (std::ranges::find(frame, 0) != frame.end()) {
     return std::nullopt;
   }
   std::vector<uint8_t> out;
-  out.reserve(size);
+  out.reserve(frame.size());
   std::size_t i = 0;
-  while (i < size) {
-    const uint8_t code = data[i];
-    if (i + code > size) {
-      // a block running past the end
+  while (i < frame.size()) {
+    const uint8_t code = frame[i];
+    if (i + code > frame.size()) {
       return std::nullopt;
     }
-    for (uint8_t k = 1; k < code; ++k) {
-      out.push_back(data[i + k]);
-    }
+    const auto block = frame.subspan(i + 1, code - 1);
+    out.insert(out.end(), block.begin(), block.end());
     i += code;
-    if (code != 0xFF && i < size) {
+    if (code != 0xFF && i < frame.size()) {
       out.push_back(0);
     }
   }

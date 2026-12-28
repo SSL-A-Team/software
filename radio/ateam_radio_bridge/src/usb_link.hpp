@@ -37,14 +37,12 @@ namespace ateam_radio_bridge
 
 /**
  * A robot on the bench over USB: the control board's test images stream
- * RadioPackets over CDC-ACM, COBS framed with 0x00 delimiters, at up to 1 kHz.
+ * RadioPackets over CDC-ACM, COBS framed, at up to 1 kHz.
  *
- * One thread reads the port, reopening it if the board resets or the cable is
- * pulled, and hands each packet that passes its CRC to the callback. The board
- * starts sending once the host raises DTR, which opening the port does.
- *
- * There is no handshake: the image sends a HelloRequest on connect and every
- * second, and the owner takes the robot id from it.
+ * One thread reads the port, reopening it after a board reset or unplug, and
+ * passes each packet with a good CRC to the callback. The board sends once the
+ * host raises DTR. No handshake: the image sends a HelloRequest on connect and
+ * every second, and the owner takes the robot id from it.
  */
 class UsbLink
 {
@@ -72,12 +70,12 @@ public:
   UsbLink(const UsbLink &) = delete;
   UsbLink & operator=(const UsbLink &) = delete;
 
-  /// Frame and write one packet. False if the port is closed or the write fails.
+  /// Frame and write one packet. False if the port is closed, the write fails or times out.
   bool Send(const RadioPacket & packet);
 
   Stats GetStats() const;
 
-  /// Restart the largest timestamp step, for a per-period report.
+  /// For a per-period report.
   void ResetMaxTimestampStep();
 
   const std::string & Device() const {return device_;}

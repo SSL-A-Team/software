@@ -19,6 +19,9 @@
 // THE SOFTWARE.
 
 #include "firmware_parameter_server.hpp"
+
+#include <algorithm>
+
 #include "rnp_packet_helpers.hpp"
 
 using namespace std::string_literals;
@@ -75,7 +78,7 @@ void FirmwareParameterServer::GetFirmwareParameterCallback(const ateam_msgs::srv
       response->reason = "Too much data. At most "s + std::to_string(data_size) + " elements.";
       return;
     }
-    std::copy(request->data.begin(), request->data.end(), GetParameterDataForSetFormat(command));
+    std::ranges::copy(request->data, GetParameterDataForSetFormat(command));
     if(!Exchange(robot_id, command, response->reason)) {
       response->success = false;
       return;

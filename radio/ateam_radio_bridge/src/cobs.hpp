@@ -23,19 +23,20 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ateam_radio_bridge::cobs
 {
 
-// Consistent overhead byte stuffing, as the control board's usb_link frames
-// packets: the encoded frame holds no 0x00, so 0x00 delimits frames.
+// COBS, as the control board's usb_link frames packets: an encoded frame holds
+// no 0x00, so 0x00 delimits frames.
 
-/// Encode `data`. The result carries no delimiter.
-std::vector<uint8_t> Encode(const uint8_t * data, std::size_t size);
+/// Encode `data`, without a delimiter.
+std::vector<uint8_t> Encode(std::span<const uint8_t> data);
 
-/// Decode one frame (without its delimiter). Empty optional if malformed.
-std::optional<std::vector<uint8_t>> Decode(const uint8_t * data, std::size_t size);
+/// Decode one frame, without its delimiter; nullopt if malformed.
+std::optional<std::vector<uint8_t>> Decode(std::span<const uint8_t> frame);
 
 }  // namespace ateam_radio_bridge::cobs
 
