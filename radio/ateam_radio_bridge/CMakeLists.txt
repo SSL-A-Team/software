@@ -21,6 +21,7 @@ add_library(${PROJECT_NAME} SHARED
   src/nan_helpers.cpp
   src/radio_bridge_node.cpp
   src/rnp_packet_helpers.cpp
+  src/usb_bridge_node.cpp
   src/usb_link.cpp
 )
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 20)
@@ -38,6 +39,11 @@ rclcpp_components_register_node(
   ${PROJECT_NAME}
   PLUGIN "ateam_radio_bridge::RadioBridgeNode"
   EXECUTABLE radio_bridge_node
+)
+rclcpp_components_register_node(
+  ${PROJECT_NAME}
+  PLUGIN "ateam_radio_bridge::UsbBridgeNode"
+  EXECUTABLE usb_bridge_node
 )
 
 install(TARGETS ${PROJECT_NAME} DESTINATION lib)

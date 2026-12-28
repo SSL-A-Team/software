@@ -1,5 +1,4 @@
-# Health of one robot's link to the bridge, published once a second.
-# Today only the USB bench link reports this.
+# Health of the USB bench link, published once a second.
 
 string LINK_TYPE_USB = "usb"
 
@@ -9,9 +8,6 @@ string device
 bool port_open
 # robot id from the image's HelloRequest; -1 before the first hello
 int32 robot_id
-# a radio connection holds the same robot id, so this link publishes under
-# the bench namespace instead of the normal robot topics
-bool id_clash
 
 # over the last report period
 float32 rx_packets_per_s

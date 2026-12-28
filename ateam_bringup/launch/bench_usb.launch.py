@@ -18,13 +18,15 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
-"""One robot on the bench over USB, through the radio bridge.
+"""
+One robot on the bench over USB, through the USB bridge.
 
 The robot runs a bench test image (e.g. bench-wheel-torque) on its control
 board, connected by USB. Its telemetry publishes on the same topics as over
 radio, so existing layouts, converters and bags work, plus
 /robot_feedback/bench/robotN and /robot_link_status/robotN. The firmware
 parameter services (/get_firmware_param, /set_firmware_param) reach it.
+The radio bridge uses the same names, so don't run both.
 
   ros2 launch ateam_bringup bench_usb.launch.py
   ros2 launch ateam_bringup bench_usb.launch.py usb_port:=/dev/ttyACM0 usb_robot_id:=3
@@ -48,18 +50,16 @@ def generate_launch_description():
 
         Node(
             package='ateam_radio_bridge',
-            executable='radio_bridge_node',
-            name='radio_bridge',
+            executable='usb_bridge_node',
+            name='usb_bridge',
             parameters=[{
                 'usb_port': LaunchConfiguration('usb_port'),
                 'usb_robot_id': LaunchConfiguration('usb_robot_id'),
             }],
             remappings=remap_indexed_topics([
-                ('~/robot_motion_commands/robot', '/robot_motion_commands/robot'),
                 ('~/robot_feedback/basic/robot', '/robot_feedback/basic/robot'),
                 ('~/robot_feedback/extended/robot', '/robot_feedback/extended/robot'),
                 ('~/robot_feedback/bench/robot', '/robot_feedback/bench/robot'),
-                ('~/robot_feedback/connection/robot', '/robot_feedback/connection/robot'),
                 ('~/robot_feedback/error/robot', '/robot_feedback/error/robot'),
                 ('~/robot_link_status/robot', '/robot_link_status/robot'),
             ]),
