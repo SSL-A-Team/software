@@ -280,35 +280,66 @@ PacketDataVariant ExtractData(const RadioPacket & packet, std::string & error)
 
 ParameterDataFormat GetParameterDataFormatForParameter(const ParameterName & parameter)
 {
+  // Value count per parameter, see robot_parameters.h
   switch(parameter) {
-    case KF_PROCESS_STD:
-      return VEC4_F32;
-    case KF_MEASUREMENT_STD:
-      return VEC4_F32;
-    case KF_MAX_STATE:
-      return VEC4_F32;
     case PHYS_WHEEL:
       return VEC4_F32;
     case PHYS_INERTIA:
       return VEC2_F32;
-    case PHYS_MOTOR_MODEL:
+    case PHYS_MOTOR_TORQUE_CONSTANT:
+      return F32;
+    case FRICTION_MODEL:
+      return VEC4_F32;
+    case EFFICIENCY:
       return VEC2_F32;
-    case PHYS_FRICTION_MODEL:
+    case EKF_PROCESS_STD:
+      return VEC3_F32;
+    case EKF_MEASUREMENT_STD:
+      return VEC3_F32;
+    case EKF_DELAY:
+      return VEC2_F32;
+    case IMU_ACCEL:
+      return VEC3_F32;
+    case IMU_GYRO_CAL:
       return VEC6_F32;
-    case FRICTION_COMP_GATING:
-      return VEC4_F32;
-    case POSE_CONTROL_GAIN:
+    case IMU_ACCEL_CAL:
+      return VEC3_F32;
+    case VISION_TIMING:
       return VEC2_F32;
-    case TRAJ_RECOMPUTE_ERROR:
+    case VISION_GATE:
+      return VEC5_F32;
+    case ENC_STANDSTILL:
+      return VEC2_F32;
+    case ENC_VEL_FILTER:
+      return F32;
+    case ENC_MODEL:
       return VEC4_F32;
-    case POSE_FB_PIDII_LINEAR:
-      return VEC5_F32;
-    case POSE_FB_PIDII_ANGULAR:
-      return VEC5_F32;
-    case TWIST_FB_PIDII_LINEAR:
-      return VEC5_F32;
-    case TWIST_FB_PIDII_ANGULAR:
-      return VEC5_F32;
+    case FB_POS:
+      return VEC7_F32;
+    case FB_WHEEL_VEL:
+      return VEC3_F32;
+    case FF_WHEEL_CURRENT_SLOPE_LIMIT:
+      return F32;
+    case WHEEL_CURRENT_LIMIT:
+      return VEC2_F32;
+    case MAX_CENTRIPETAL_ACC:
+      return F32;
+    case TRAJ_XY_SYNC:
+      return F32;
+    case HEADING_TARGET_FILTER:
+      return VEC2_F32;
+    case BODY_VEL_LIMIT:
+      return VEC3_F32;
+    case ACTIVE_BRAKE:
+      return VEC3_F32;
+    case ERROR_TRACKING_DIVERGENCE_THRESHOLD:
+      return VEC4_F32;
+    case TRACKING_DIVERGENCE_RECOVERY:
+      return VEC2_F32;
+    case COMMAND_TIMEOUT:
+      return F32;
+    case DEBUG_CONTROL_STAGE_BYPASS_BIT_MASK:
+      return F32;
     default:
       throw std::invalid_argument("GetParameterDataFormatForParameter: Unrecognized parameter name.");
   }
@@ -329,6 +360,8 @@ std::size_t GetDataSizeForParameterFormat(const ParameterDataFormat & format)
       return 5;
     case VEC6_F32:
       return 6;
+    case VEC7_F32:
+      return 7;
     default:
       throw std::invalid_argument("GetDataSizeForParameterFormat: Unrecognized parameter data format.");
   }
@@ -350,6 +383,8 @@ float* GetParameterDataForSetFormat(ParameterCommand & command)
       return command.data.vec5_f32;
     case VEC6_F32:
       return command.data.vec6_f32;
+    case VEC7_F32:
+      return command.data.vec7_f32;
     default:
       throw std::invalid_argument("GetParameterDataForSetFormat: Unrecognized parameter data format.");
   }

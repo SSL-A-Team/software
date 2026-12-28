@@ -122,13 +122,15 @@ struct PivotVelocity
   Limits limits;
 };
 
+// Angle (rad) between the orbit tangent and the robot heading, toward the orbit center
+inline constexpr double kDefaultPivotInsetAngle = 1.1;
+
 struct PivotHeading
 {
   double target_heading;
   double radius = 0.0;  // Use firmware default
-  double inset_angle = 0.0;  // Uses firmware default through compute_inset_angle
+  double inset_angle = kDefaultPivotInsetAngle;
   PivotDirection direction = PivotDirection::Forward;
-  bool compute_inset_angle = true;  // Use firmware default
   Limits limits;  // NOTE: linear limits are NOT respected or used
 };
 
@@ -137,9 +139,8 @@ struct PivotPoint
   double target_x;
   double target_y;
   double radius = 0.0;  // Use firmware default
-  double inset_angle = 0.0;  // Uses firmware default through compute_inset_angle
+  double inset_angle = kDefaultPivotInsetAngle;
   PivotDirection direction = PivotDirection::Forward;
-  bool compute_inset_angle = true;
   Limits limits;  // NOTE: linear limits are NOT respected or used
 };
 

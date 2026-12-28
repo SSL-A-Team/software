@@ -49,7 +49,8 @@ ateam_geometry::Point PositionAtT(
     .max_accel_linear = params.max_linear_acc !=
       0.0f ? params.max_linear_acc : default_c_params.max_accel_linear,
     .max_accel_angular = params.max_angular_acc !=
-      0.0f ? params.max_angular_acc : default_c_params.max_accel_angular
+      0.0f ? params.max_angular_acc : default_c_params.max_accel_angular,
+    .xy_sync_angle_precision = default_c_params.xy_sync_angle_precision
   };
   Vector6C c_start_state{
     .data = {
@@ -67,7 +68,7 @@ ateam_geometry::Point PositionAtT(
     .z = params.global_theta
   };
   BangBangTraj3D trajectory;
-  if(const auto err = ateam_controls_traj_from_target_pose(c_start_state, c_goal_state, c_params,
+  if(const auto err = ateam_controls_traj_from_target_pos(c_start_state, c_goal_state, c_params,
       &trajectory); err != ATEAM_CONTROLS_OK)
   {
     throw ControlsException(err);
@@ -129,7 +130,6 @@ ateam_geometry::Point PositionAtT(
       0.0f ? params.max_accel_angular : default_c_params.max_accel_angular,
     .orbit_radius = params.orbit_radius,
     .inset_angle = params.inset_angle,
-    .compute_inset_angle = params.compute_inset_angle,
     .direction = static_cast<PivotDirection>(params.direction)
   };
   Vector6C c_start_state{
@@ -170,7 +170,6 @@ ateam_geometry::Point PositionAtT(
       0.0f ? params.max_accel_angular : default_c_params.max_accel_angular,
     .orbit_radius = params.orbit_radius,
     .inset_angle = params.inset_angle,
-    .compute_inset_angle = params.compute_inset_angle,
     .direction = static_cast<PivotDirection>(params.direction)
   };
   Vector6C c_start_state{
