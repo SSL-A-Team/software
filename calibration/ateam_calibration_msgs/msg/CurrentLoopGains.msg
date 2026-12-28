@@ -1,6 +1,5 @@
-# A wheel motor's current loop constants as the motor holds them (raw fixed
-# point, see MOTOR_CURRENT_PI in robot_parameters.h), and the same in
-# physical units. 1 count per count is 2.8 V/A.
+# A wheel's current loop constants, raw (MOTOR_CURRENT_PI in
+# robot_parameters.h) and physical. 1 count per count is 2.8 V/A.
 
 int32 kp            # S07F10: Kp = kp / 1024 * 2.8 V/A
 int32 ki            # S05F13 per 40 kHz sample: Ki = ki / 8192 * 40000 * 2.8 V/(A s)

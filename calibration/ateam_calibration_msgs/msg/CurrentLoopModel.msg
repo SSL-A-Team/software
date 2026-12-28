@@ -1,7 +1,5 @@
-# First-order model of the current loop: the PI zero against the motor's R/L
-# pole, crossover at Kp / L, and a pure delay from the moving average plus
-# about 1.5 samples. An estimate for choosing test points, which the measured
-# StepMetrics check.
+# First-order current loop model (crossover Kp / L, delay of the moving
+# average plus ~1.5 samples), for choosing points; StepMetrics checks it.
 
 float64 inductance_mh
 float64 resistance_ohm

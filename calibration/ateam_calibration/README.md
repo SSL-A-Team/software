@@ -27,7 +27,7 @@ differently.
 | Piece | Where | Role |
 |---|---|---|
 | `bench-wheel-torque` control board image | firmware repo, `control-board/src/bin/bench-wheel-torque` | Streams telemetry over USB at 1 kHz, runs step and hold profiles on a wheel, takes parameter writes. Embeds and flashes the `wheel-torque` motor image. |
-| Radio bridge USB link | `radio/ateam_radio_bridge` | Talks to the robot over `/dev/ateam_bench` and publishes the usual `/robot_feedback/...` topics, plus `/robot_feedback/bench/robotN`. Serves `/set_firmware_param` and `/get_firmware_param`. |
+| USB bridge (`usb_bridge_node`) | `radio/ateam_radio_bridge` | Talks to the robot over `/dev/ateam_bench` and publishes the usual `/robot_feedback/...` topics, plus `/robot_feedback/bench/robotN`. Serves `/set_firmware_param` and `/get_firmware_param`. |
 | `wheel_tuning` node | this package | Plans and runs sweeps, analyses each point, saves records. `sweep.py` plans and runs a sweep and owns its guards, with no rclpy (its tests run it against a fake bench); `bench_client.py` is the bench over ROS; `bench.py` the bench protocol; `records.py` the files; `wheel_tuning_node.py` the topics and services. |
 | `foxglove_bridge` | ROS package | Lets Lichtblick subscribe to topics and call the node's services. |
 | Wheel Tuning panel | controls repo, `analysis/lichtblick/wheel_tuning_extension` | Sets up and runs sweeps, plots results. |

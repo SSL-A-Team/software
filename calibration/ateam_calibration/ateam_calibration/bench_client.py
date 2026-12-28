@@ -18,7 +18,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 # THE SOFTWARE.
 
-"""The bench over ROS: telemetry from the radio bridge, parameter writes and reads through it."""
+"""The bench over ROS: telemetry, and parameter reads and writes, through the USB bridge."""
 
 from collections import deque
 import threading
@@ -64,11 +64,9 @@ class BenchClient:
     """
     Telemetry for all 16 robots, and the firmware parameter services.
 
-    Telemetry arrives at 2000 messages/s (extended + bench, 1 kHz each). The
-    multithreaded executor's per-callback overhead tops out near 1500/s and
-    silently dropped half the bench messages, which left holes in every
-    capture; a single threaded executor on its own node and thread keeps up
-    with all of it.
+    Telemetry runs on its own node and single threaded executor: at 2000
+    messages/s the multithreaded executor silently dropped half the bench
+    messages.
     """
 
     def __init__(self, node, ext_prefix: str, bench_prefix: str, link_prefix: str):
@@ -79,9 +77,7 @@ class BenchClient:
         self.link_robot = -1
         self.capture = None            # (robot, list of WheelFrame, on_frame)
 
-        # (no global arguments: a launch file's name= is a process wide
-        # __node remap and would give both nodes the same name; the topics
-        # come from parameters anyway)
+        # no global arguments: a launch file's name= remaps every node in the process
         self.telemetry_node = rclpy.create_node(
             f'{node.get_name()}_telemetry', use_global_arguments=False)
         self.telemetry_executor = SingleThreadedExecutor()

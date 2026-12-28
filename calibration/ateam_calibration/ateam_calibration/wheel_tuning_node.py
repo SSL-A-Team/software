@@ -21,11 +21,9 @@
 """
 Wheel current loop tuning sweeps on the bench, as a ROS node.
 
-Drives a robot running the bench-wheel-torque image (through the radio
-bridge's USB link) over a grid of current loop constants and filter lengths on
-one wheel. The sweep itself, and who owns which safety limit, is in sweep.py;
-the bench link in bench_client.py. Results publish after every point and save
-to disk.
+Sweeps one wheel of a robot running bench-wheel-torque, through the USB
+bridge, over current loop constants and filter lengths. The sweep
+and its safety limits are in sweep.py.
 """
 
 import datetime
@@ -255,10 +253,8 @@ class WheelTuningNode(Node):
         """
         Stop a running sweep and let it leave the bench off.
 
-        The sweep's mode OFF and restore calls need the executor, so keep it
-        spinning while the worker finishes. If ROS is already shut down, the
-        bench still disarms by itself when the armed profile's cycle count or
-        timeout ends.
+        Its mode OFF and restore calls need the executor, so keep spinning
+        until it finishes. Without ROS, the bench disarms at the profile's end.
         """
         if self.sweep is not None:
             self.sweep.stop()

@@ -2,24 +2,18 @@
 
 int32 robot_id
 uint8 wheel                    # 0 FL, 1 BL, 2 BR, 3 FR
-# 0 runs the wheel free. 1..6 locks commutation at that hall code's step, so the
-# rotor aligns and holds still (no back EMF); the sweep aligns it first at low
-# current and unlocks at the end.
+# 0 runs free; 1..6 locks commutation at that hall code's step, so the rotor
+# holds still (no back EMF)
 uint8 commutation_lock_hall
 
 float64 setpoint_ma            # step top; at most 400 free, 2400 locked
-# Step bottom: the bench's STEP_TRAIN runs setpoint_ma for the first half of
-# each period and this for the second. 0 steps from off. Above 0 (and below
-# setpoint_ma) the falling edge is the loop pulling the current down to the
-# base rather than the output turning off, and is measured too; the train runs
-# one extra period, since its first rise starts from 0.
+# step bottom, for the second half of each period; 0 steps from off. Above 0
+# the falls are measured too, and the train runs one extra period.
 float64 step_base_ma
-uint32 step_period_ms          # step train period
+uint32 step_period_ms
 uint32 step_cycles             # steps per point
-# hold at the setpoint after the steps, for noise and the winding resistance;
-# 0 skips. Locked above 800 mA a hold of at least 100 ms is required: each
-# point's resistance is compared with the sweep's first, and a rise over 10 %
-# (about 25 C of copper heating) stops the sweep.
+# hold after the steps, for noise and winding resistance; 0 skips. Locked
+# above 800 mA at least 100 ms, for the heating guard.
 uint32 hold_ms
 uint32 rest_ms                 # off between points
 uint32 repeats                 # runs of each point
@@ -41,5 +35,5 @@ float64 model_resistance_ohm   # 0 for the default
 float64 abort_current_ma       # 3 frames with a mean above this abort; 0 for 1.5 x setpoint
 float64 abort_speed_rads       # 0 for the default: 10 rad/s locked, 150 free
 
-bool restore_gains             # write the wheel's original constants back at the end
+bool restore_gains             # write the original constants back at the end
 string label

@@ -21,32 +21,18 @@
 """
 A current loop tuning sweep on one wheel: planning, the guards, and the run.
 
-No rclpy here: a sweep runs against anything with the BenchClient methods it
-uses (set_param, get_param, mode_off, mode_off_async, start_capture, stop_capture,
-latest_bench), which the tests fake.
+No rclpy: a sweep drives anything with BenchClient's methods (the tests fake
+one). Each point averages the bench's step train (rises, and falls to a step
+base), then takes noise and a spectrum from a hold.
 
-Each point is an averaged step response from the bench's step train (rising,
-and with a step base falling too), then noise and its spectrum from a hold.
-
-Safety has one owner per limit.
-
-The bench image owns the hard limits: setpoint ceilings (400 mA free, 2400 mA
-in commutation lock), armed time (the profile timeout, at most 60 s, 10 s
-locked), disarm on a motor error, on a lost host, and when a profile's cycles
-are done.
-
-The sweep owns what the bench cannot see:
-  - wheel speed, and a sustained current above the setpoint, on every frame;
-    either one, or a lost commutation lock, sends mode OFF at once and stops
-    the sweep
-  - locked above 800 mA, each point's hold measures the winding resistance;
-    a rise of more than 10 % over the sweep's first point (about 25 C)
-    stops the sweep
-  - mode OFF at the end of every phase, on stop and on any failure; the
-    wheel's constants are restored and the lock released at the end
-
-validate() checks a config against the bench limits only to say why it will
-not run; the bench still enforces them.
+Safety has one owner per limit. The bench image owns the hard limits:
+setpoint ceilings, armed time, and disarming on a motor error, a lost host or
+a finished profile. The sweep owns what the bench can't see: speed, sustained
+current and a lost lock on every frame (mode OFF at once), and, locked above
+800 mA, heating (a >10 % rise in winding resistance over the first point
+stops the sweep). It leaves the bench off after every phase and restores the
+wheel at the end. validate() checks the bench limits only to explain a
+refusal.
 """
 
 import copy
@@ -95,11 +81,11 @@ DISARM_WAIT_MARGIN_S = 2.0
 
 
 class SweepStopped(Exception):
-    pass
+    """STOP was requested."""
 
 
 class SweepAborted(Exception):
-    pass
+    """A safety limit tripped."""
 
 
 @dataclass
@@ -271,6 +257,9 @@ STEP_FIELDS = ('steps', 'delay_ms', 'rise_ms', 'overshoot_pct', 'settle_ms', 'pe
                'fall_steps', 'fall_delay_ms', 'fall_ms', 'fall_overshoot_pct', 'fall_settle_ms')
 HOLD_FIELDS = ('mean_ma', 'error_ma', 'noise_sd_ma', 'noise_sd_1ms_ma', 'ripple_hz',
                'ripple_ma', 'vcmd_mv', 'resistance_ohm')
+TRACE_FIELDS = ('trace_setpoint_ma', 'trace_measured_ma', 'trace_fall_setpoint_ma',
+                'trace_fall_measured_ma')
+SPECTRUM_FIELDS = ('spectrum_freq_hz', 'spectrum_amp_ma')
 
 
 class Sweep:
@@ -349,8 +338,7 @@ class Sweep:
             frames = self.bench.stop_capture()
             self.bench.mode_off(robot)
         self._check()
-        # steps are timed from the motor's own echo of its setpoint, which
-        # comes in the same frame as its samples (see step_analysis)
+        # steps are timed from the motor's echo of its setpoint (see step_analysis)
         out = [sa.Frame(f.timestamp_us, int(f.setpoint_ma[w]), f.samples[w],
                         float(f.vcmd_mv[w]), float(f.speed_rads[w])) for f in frames]
         max_speed = max((abs(f.speed_rads[w]) for f in frames), default=math.nan)
@@ -444,15 +432,12 @@ class Sweep:
         m.resistance_rise_pct = math.nan
         point.metrics = m
         point.trace_dt_us = 1e6 / sa.SAMPLE_RATE_HZ
-        point.trace_setpoint_ma = steps.trace_setpoint_ma.astype(float).tolist()
-        point.trace_measured_ma = steps.trace_measured_ma.astype(float).tolist()
-        point.trace_fall_setpoint_ma = steps.trace_fall_setpoint_ma.astype(float).tolist()
-        point.trace_fall_measured_ma = steps.trace_fall_measured_ma.astype(float).tolist()
-        point.spectrum_freq_hz = hold.spectrum_freq_hz.astype(float).tolist()
-        point.spectrum_amp_ma = hold.spectrum_amp_ma.astype(float).tolist()
+        for name in TRACE_FIELDS:
+            setattr(point, name, getattr(steps, name).astype(float).tolist())
+        for name in SPECTRUM_FIELDS:
+            setattr(point, name, getattr(hold, name).astype(float).tolist())
         if cfg.step_base_ma > 0 and steps.steps and abs(steps.base_ma - cfg.step_base_ma) > 0.5:
-            # e.g. a bench image without the profile base: its steps and
-            # falls are to 0, not the base asked for
+            # e.g. a bench image without the step base
             point.status = TuningPoint.STATUS_FAILED
             point.reason = (f'the bench stepped from {steps.base_ma:.0f} mA, not the '
                             f'{cfg.step_base_ma:.0f} mA base')
@@ -470,8 +455,7 @@ class Sweep:
         """
         Track the winding resistance; above 800 mA locked, stop on a 10 % rise.
 
-        Every point whose hold ran is checked, whatever its status: a failed
-        point's steps and hold heated the winding just the same.
+        Any point whose hold ran counts, failed or not: it heated the winding.
         """
         if not self.locked or not held:
             return
@@ -479,7 +463,6 @@ class Sweep:
         r = point.metrics.resistance_ohm
         if not math.isfinite(r) or r <= 0:
             if guarded:
-                # the guard needs every point's resistance; without it, stop
                 raise SweepAborted(
                     'no winding resistance from the hold, so heating cannot be watched')
             return
@@ -517,8 +500,7 @@ class Sweep:
                     point.status = TuningPoint.STATUS_ABORTED
                     point.reason = str(e)
                     raise
-                except Exception as e:  # noqa: B902 -- recorded, then handled by run()
-                    # stopped, or a bench call failed: the point did not complete
+                except Exception as e:  # noqa: B902 -- stopped, or a bench call failed
                     point.status = TuningPoint.STATUS_FAILED
                     point.reason = str(e)
                     raise
