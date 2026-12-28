@@ -651,8 +651,15 @@ private:
             return;
           }
           if (std::holds_alternative<BasicTelemetry>(data_var)) {
-            feedback_publishers_[robot_id]->publish(ateam_radio_msgs::Convert(
-              std::get<BasicTelemetry>(data_var)));
+            const auto & basic = std::get<BasicTelemetry>(data_var);
+            if (basic.motor_commutation_lock) {
+              // a profiling-only motor mode; no match image sets it
+              RCLCPP_ERROR_THROTTLE(
+                get_logger(), *get_clock(), 1000,
+                "Robot %d reports a wheel motor in commutation lock, a profiling-only mode. "
+                "This is a firmware bug.", robot_id);
+            }
+            feedback_publishers_[robot_id]->publish(ateam_radio_msgs::Convert(basic));
             ateam_radio_msgs::msg::ConnectionStatus connection_message;
             connection_message.radio_connected = true;
             connection_publishers_[robot_id]->publish(connection_message);
