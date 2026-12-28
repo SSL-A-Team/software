@@ -17,6 +17,10 @@
   <exec_depend>ateam_controls</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>ament_index_python</test_depend>
+  <test_depend>ateam_software_communication</test_depend>
+
   <export>
     <build_type>ament_python</build_type>
   </export>

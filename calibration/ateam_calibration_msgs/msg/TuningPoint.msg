@@ -3,7 +3,7 @@
 uint8 STATUS_PENDING = 0
 uint8 STATUS_OK = 1
 uint8 STATUS_ABORTED = 2     # a safety limit tripped; the sweep stops
-uint8 STATUS_FAILED = 3      # parameters not taken, or no telemetry
+uint8 STATUS_FAILED = 3      # did not complete: parameters not taken, no telemetry, or stopped
 uint8 STATUS_SKIPPED = 4     # constants outside the firmware bounds; not run
 
 uint32 index

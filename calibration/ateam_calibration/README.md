@@ -28,7 +28,7 @@ differently.
 |---|---|---|
 | `bench-wheel-torque` control board image | firmware repo, `control-board/src/bin/bench-wheel-torque` | Streams telemetry over USB at 1 kHz, runs step and hold profiles on a wheel, takes parameter writes. Embeds and flashes the `wheel-torque` motor image. |
 | Radio bridge USB link | `radio/ateam_radio_bridge` | Talks to the robot over `/dev/ateam_bench` and publishes the usual `/robot_feedback/...` topics, plus `/robot_feedback/bench/robotN`. Serves `/set_firmware_param` and `/get_firmware_param`. |
-| `wheel_tuning` node | this package | Plans and runs sweeps, analyses each point, saves records. |
+| `wheel_tuning` node | this package | Plans and runs sweeps, analyses each point, saves records. `sweep.py` plans and runs a sweep and owns its guards, with no rclpy (its tests run it against a fake bench); `bench_client.py` is the bench over ROS; `bench.py` the bench protocol; `records.py` the files; `wheel_tuning_node.py` the topics and services. |
 | `foxglove_bridge` | ROS package | Lets Lichtblick subscribe to topics and call the node's services. |
 | Wheel Tuning panel | controls repo, `analysis/lichtblick/wheel_tuning_extension` | Sets up and runs sweeps, plots results. |
 
@@ -120,14 +120,19 @@ Launch arguments: `usb_port` (default `/dev/ateam_bench`), `usb_robot_id`
   more than 10 %. Copper gains about 0.39 % per °C, so that is roughly 25 °C
   of winding heating. The first point is the reference, so start a high
   current sweep with the motor cool. Use **rest ms** to cool between points.
-- The node aborts a point, and the sweep, if the wheel reports a motor error,
-  exceeds the speed limit (default 10 rad/s locked, 150 rad/s free), loses
-  the commutation lock, or reads more than 1.5 × the setpoint for 3 frames.
-  An abort turns the bench off at once.
+- The board disarms on any motor error on the wheel under test, and the
+  node then aborts the sweep. The node aborts on what the board doesn't
+  check: the speed limit (default 10 rad/s locked, 150 rad/s free), a lost
+  commutation lock, or more than 1.5 × the setpoint for 3 frames. An abort
+  turns the bench off at once.
 - **STOP** in the panel's top bar is always live. It turns the bench off and
   then restores the wheel's constants.
 - The board itself caps a locked arm at 10 s, and the node keeps each arm
   shorter than that (9 s locked, 30 s free).
+- Each limit has one owner. The board owns the setpoint ceilings, the armed
+  time, and disarming on a motor error or a lost host. The node owns speed,
+  sustained current, the lock, and heating. The node checks a config against
+  the board's limits only to say why it won't run.
 - At the end of a sweep, or after a stop or abort, the node turns the bench
   off, writes back the constants the wheel had before the sweep (unless
   **restore** is unticked) and releases the lock.
@@ -232,7 +237,9 @@ Every sweep is saved after each point to
 the full config, the wheel's original constants, and every point with its
 constants, model figures, metrics, averaged step trace and spectrum. Missing
 values are written as `NaN`. **Saved sweeps → Refresh → Load** in the panel
-shows any of them again.
+shows any of them again. Loading skips fields the messages no longer have
+(the node logs which), so older records still load; other JSON files kept in
+the folder are left out of the list.
 
 ## Putting constants into firmware
 
@@ -326,6 +333,6 @@ model, limits and abort thresholds.
 | Telemetry shows "none" | Bench image not running, wrong `/dev/ateam_bench`, or a hash mismatch in the bridge log. |
 | Start refused: "no telemetry from robot N" | As above, or the robot number doesn't match the robot on USB. |
 | A point fails with "no complete steps" | Its reason gives frames captured against expected. Few frames: telemetry is being lost (check the bridge's link status for gaps). Enough frames: the step period may be too short for the response. |
-| A point says "the motor limited the step to … mA" | The motor clamped the request (800 mA lock limit or current limits); metrics are for the level it actually ran. |
+| A point says "the motor limited the step to … mA" | The motor clamped the request (2400 mA lock limit or current limits); metrics are for the level it actually ran. |
 | Parameter writes refused as not allowed | The bench is armed or in current mode. Writes need it off; the node does this itself, but manual writes don't. |
 | Sweep aborted on speed with the rotor locked | The rotor slipped out of the lock: the step was too large for the hall position, or the alignment didn't seat. Try another hall code. |

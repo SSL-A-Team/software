@@ -12,6 +12,7 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
+    tests_require=['pytest'],
     maintainer='A-Team',
     maintainer_email='noreply@ateam.invalid',
     description='Bench and field calibration nodes.',
