@@ -19,6 +19,9 @@ StepMetrics metrics
 float32 trace_dt_us
 float32[] trace_setpoint_ma
 float32[] trace_measured_ma
+# averaged falling step (with a step base only), same timing
+float32[] trace_fall_setpoint_ma
+float32[] trace_fall_measured_ma
 
 # amplitude spectrum of the hold (peak mA per bin)
 float32[] spectrum_freq_hz

@@ -108,9 +108,18 @@ Launch arguments: `usb_port` (default `/dev/ateam_bench`), `usb_robot_id`
 - **Lock the rotor for anything above 400 mA.** With the rotor free, a
   current step spins the wheel up; the node refuses free setpoints above
   400 mA. With **rotor: locked, hall N**, the motor holds commutation on one
-  step, the rotor aligns and stays still, and steps up to 800 mA are allowed.
+  step, the rotor aligns and stays still, and steps up to 2400 mA (the DF45's
+  continuous rating) are allowed.
   On this stand the load is very low, so keep free-running sweeps at or below
   about 400 mA. Ask someone to hold or stall a wheel before going higher.
+- **Heating, locked above 800 mA.** A locked step heats two phases
+  continuously (1.5x the per-phase heating of normal running), so above
+  800 mA every point must have a hold of at least 100 ms. The hold measures
+  the loop resistance (commanded voltage over current); the node compares
+  each point's with the sweep's first and stops the sweep if it has risen
+  more than 10 %. Copper gains about 0.39 % per °C, so that is roughly 25 °C
+  of winding heating. The first point is the reference, so start a high
+  current sweep with the motor cool. Use **rest ms** to cool between points.
 - The node aborts a point, and the sweep, if the wheel reports a motor error,
   exceeds the speed limit (default 10 rad/s locked, 150 rad/s free), loses
   the commutation lock, or reads more than 1.5 × the setpoint for 3 frames.
@@ -130,10 +139,11 @@ Launch arguments: `usb_port` (default `/dev/ateam_bench`), `usb_robot_id`
 | robot | Blank uses the robot on the USB link. |
 | wheel | FL, BL, BR, FR. |
 | rotor | free, or locked on hall code 1..6. Locked sweeps first align the rotor for 1 s at 300 mA with gentle constants. |
-| setpoint mA | Step height. Max 400 free, 800 locked. |
-| step period ms | Each step is off for the first half of the period and on for the second. Keep the on time comfortably longer than the slowest settling you expect; 20 ms (10 ms on) suits everything so far. Must be even. |
+| setpoint mA | Step top. Max 400 free, 2400 locked. |
+| step base mA | Step bottom, run by the bench's step train. 0 (the default) steps from off. Above 0 the falling step is the loop pulling the current down to the base rather than the output turning off, and the falls are measured too. The train runs one extra period with a base, since its first rise starts from 0. |
+| step period ms | Each step is on for the first half of the period and off (or at the base) for the second. Keep the on time comfortably longer than the slowest settling you expect; 20 ms (10 ms on) suits everything so far. Must be even. |
 | steps | Steps per point. They are averaged sample for sample, so 20 gives a clean trace. |
-| hold ms | A hold at the setpoint after the steps, for noise and the spectrum. 0 skips it. The first 50 ms are dropped as settling. |
+| hold ms | A hold at the setpoint after the steps, for noise, the spectrum and the loop resistance. 0 skips it, except locked above 800 mA, where at least 100 ms is required for the heating guard. The first 50 ms are dropped as settling. |
 | rest ms | Off time between points, to let the motor cool. |
 | repeats | Runs the whole plan this many times. The across-sweep plot shows the mean ± 1 sd over repeats. |
 | filter N | Moving-average lengths to try (2, 4, 8, 16, 32). |
@@ -181,6 +191,8 @@ the hold metrics come from the hold.
 | ripple | The largest spectral peak above 20 Hz in the hold, amplitude @ frequency. |
 | err mA | Hold mean minus setpoint. |
 | R ohm | Commanded voltage / mean current in the hold. Only meaningful with the rotor locked: the loop resistance. |
+| R +% | R against the sweep's first measured point; the heating guard stops the sweep above 10 % when locked above 800 mA. |
+| fall ms | With a step base: 10 % to 90 % of the falling step. The controller only drives positive voltage, so a fall it cannot follow at 0 V is slew limited, set by the winding's L/R rather than the tuning; large locked falls at N = 8 reach that floor. Below about 7 duty counts (a low locked base) the loop's own reading is uncertain by tens of mA, so falls to such a base are indicative only. |
 
 Rise and overshoot also carry the spread of single steps around the average
 (± in the table).
@@ -190,6 +202,7 @@ Rise and overshoot also carry the spread of single steps around the average
 - **Live:** the selected robot's wheel current and setpoint, last 200 ms.
 - **Step response:** the averaged step of every measured point, coloured by
   N. Click rows in the table to show only those (up to 8).
+- **Falling step:** with a step base, the averaged fall, same selection.
 - **Hold spectrum:** amplitude spectra of the holds, log axes, same
   selection.
 - **Across the sweep:** any metric against Kp, the model's phase margin or

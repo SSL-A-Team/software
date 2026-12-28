@@ -33,8 +33,11 @@ the echo's edge frame and time zero is the start of the following block; the
 delay includes where in that block the motor applied the setpoint (up to
 1 ms, fixed for a boot, as the block and the motor's loop are not in phase).
 
-Steps come from the bench's STEP_TRAIN profile, so every edge is a frame
-boundary in the echo and the steps can be averaged sample for sample.
+Steps come from the bench's STEP_TRAIN profile (0 to the setpoint) or, with
+a step base, from the node writing the two levels itself; either way every
+edge is a frame boundary in the echo and the steps can be averaged sample for
+sample. With a base the falling edges are measured too: the loop can only
+lower its voltage to 0, so a fall is at best the winding's own L/R decay.
 """
 
 from dataclasses import dataclass, field
@@ -79,8 +82,17 @@ class StepResult:
     overshoot_pct_sd: float = math.nan
     # the level the motor ran the steps at: the request unless it clamped it
     target_ma: float = math.nan
+    base_ma: float = 0.0
     trace_setpoint_ma: np.ndarray = field(default_factory=lambda: np.zeros(0))
     trace_measured_ma: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    # falling steps, setpoint to base (only with a base above 0)
+    fall_steps: int = 0
+    fall_delay_ms: float = math.nan
+    fall_ms: float = math.nan
+    fall_overshoot_pct: float = math.nan
+    fall_settle_ms: float = math.nan
+    trace_fall_setpoint_ma: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    trace_fall_measured_ma: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
 
 @dataclass
@@ -147,71 +159,121 @@ def _contiguous(frames, start: int, count: int) -> bool:
     return all(_next_frame(a, b) for a, b in zip(ts, ts[1:]))
 
 
-def _step_level(sp: list, target_ma: float):
-    """Rising edges into a step and the level the motor ran them at."""
-    up = [k for k in range(1, len(sp)) if sp[k - 1] == 0 and sp[k] != 0
-          and (sp[k] > 0) == (target_ma > 0)]
-    if not up:
-        return [], math.nan
+def _step_levels(sp: list, target_ma: float, base_ma: float):
+    """Rising edges into a step, and the levels the motor ran them between."""
+    want_up = target_ma > base_ma
+    rising = [k for k in range(1, len(sp)) if sp[k] != sp[k - 1]
+              and (sp[k] > sp[k - 1]) == want_up]
+    if base_ma == 0:
+        rising = [k for k in rising if sp[k - 1] == 0]
+        base = 0
+    else:
+        # the echo of the base: the value nearest the request that edges start from
+        # (an arm's first edge, 0 to the base, is one of the rising edges too)
+        starts = sorted({sp[k - 1] for k in rising}, key=lambda v: abs(v - base_ma))
+        if not starts:
+            return [], math.nan, math.nan
+        base = starts[0]
+        rising = [k for k in rising if sp[k - 1] == base]
+    if not rising:
+        return [], math.nan, math.nan
     # the motor echoes what it applied, so a clamped step shows its real level
-    level = int(np.median([sp[k] for k in up]))
-    return [k for k in up if sp[k] == level], level
+    level = int(np.median([sp[k] for k in rising]))
+    return [k for k in rising if sp[k] == level], level, base
 
 
-def analyze_steps(frames: list, target_ma: float) -> StepResult:
-    """Average every rising edge 0 -> step over its plateau."""
-    result = StepResult()
-    sp = [f.setpoint_ma for f in frames]
-    edges, level = _step_level(sp, target_ma)
+def _plateau(sp: list, k: int, value) -> int:
+    n = 0
+    while k + n < len(sp) and sp[k + n] == value:
+        n += 1
+    return n
+
+
+def _average(frames, sp, edges, value):
+    """Mean window over the edges whose plateau at `value` is long enough.
+
+    Frame k (the echo's edge) still holds samples from before the step; the
+    plateau's samples are in frames k+1 .. k+length. The last plateau may be
+    cut short by the end of the capture, so the window is the typical plateau
+    and shorter ones are dropped.
+    """
     if not edges:
-        return result
-
-    def plateau(k):
-        n = 0
-        while k + n < len(frames) and sp[k + n] == level:
-            n += 1
-        return n
-
-    # the last plateau may be cut short by the end of the capture, so average
-    # over the typical plateau and drop shorter ones
-    plateaus = [plateau(k) for k in edges]
+        return np.zeros((0, 0)), 0
+    plateaus = [_plateau(sp, k, value) for k in edges]
     length = int(np.median(plateaus))
-    # frame k (the echo's edge) still holds samples from before the step; the
-    # plateau's samples are in frames k+1 .. k+length
+    if length < 2:
+        return np.zeros((0, 0)), 0
     full = [k for k, n in zip(edges, plateaus)
             if n >= length and _contiguous(frames, k, length + 1)]
     if not full:
-        return result
+        return np.zeros((0, 0)), 0
+    windows = np.array([
+        np.concatenate([frames[i].samples_ma for i in range(k, k + length + 1)]).astype(float)
+        for k in full])
+    return windows, length
 
-    windows = []
-    for k in full:
-        x = np.concatenate([frames[i].samples_ma for i in range(k, k + length + 1)]).astype(float)
-        windows.append(x)
-    windows = np.array(windows)
+
+def _summary(windows: np.ndarray, height: float) -> dict:
+    """Metrics of the averaged step and the spread of the single steps."""
     t0 = SAMPLES_PER_FRAME
-    singles = [_single_step(w, level, t0) for w in windows]
-    avg = windows.mean(axis=0)
-    m = _single_step(avg, level, t0)
+    singles = [_single_step(w, height, t0) for w in windows]
+    m = _single_step(windows.mean(axis=0), height, t0)
+    rises = [x['rise_ms'] for x in singles if math.isfinite(x['rise_ms'])]
+    overs = [x['overshoot_pct'] for x in singles if math.isfinite(x['overshoot_pct'])]
+    m['rise_ms_sd'] = float(np.std(rises)) if len(rises) > 1 else math.nan
+    m['overshoot_pct_sd'] = float(np.std(overs)) if len(overs) > 1 else math.nan
+    return m
 
-    result.steps = len(full)
+
+def analyze_steps(frames: list, target_ma: float, base_ma: float = 0.0) -> StepResult:
+    """Average every rising edge base -> step over its plateau, and with a base the falls."""
+    result = StepResult()
+    sp = [f.setpoint_ma for f in frames]
+    edges, level, base = _step_levels(sp, target_ma, base_ma)
+    if not edges:
+        return result
+    height = level - base
+
+    windows, length = _average(frames, sp, edges, level)
+    if not len(windows):
+        return result
+    m = _summary(windows - base, height)
+    result.steps = len(windows)
     result.target_ma = float(level)
+    result.base_ma = float(base)
     result.delay_ms = m['delay_ms']
     result.rise_ms = m['rise_ms']
     result.overshoot_pct = m['overshoot_pct']
     result.settle_ms = m['settle_ms']
-    result.peak_ma = m['peak_ma']
+    result.peak_ma = m['peak_ma'] + base if math.isfinite(m['peak_ma']) else math.nan
     if math.isfinite(m['rise_ms']) and m['rise_ms'] > 0:
         result.bandwidth_hz = 0.35 / (m['rise_ms'] / 1e3)
     result.est_phase_margin_deg = phase_margin_from_overshoot(m['overshoot_pct'])
-    rises = [s['rise_ms'] for s in singles if math.isfinite(s['rise_ms'])]
-    overs = [s['overshoot_pct'] for s in singles if math.isfinite(s['overshoot_pct'])]
-    if len(rises) > 1:
-        result.rise_ms_sd = float(np.std(rises))
-    if len(overs) > 1:
-        result.overshoot_pct_sd = float(np.std(overs))
-    result.trace_measured_ma = avg
-    result.trace_setpoint_ma = np.concatenate(
-        [np.zeros(SAMPLES_PER_FRAME), np.full(length * SAMPLES_PER_FRAME, float(level))])
+    result.rise_ms_sd = m['rise_ms_sd']
+    result.overshoot_pct_sd = m['overshoot_pct_sd']
+    result.trace_measured_ma = windows.mean(axis=0)
+    result.trace_setpoint_ma = np.concatenate([
+        np.full(SAMPLES_PER_FRAME, float(base)),
+        np.full(length * SAMPLES_PER_FRAME, float(level))])
+
+    if base_ma == 0:
+        return result
+    falls = [k for k in range(1, len(sp)) if sp[k - 1] == level and sp[k] == base]
+    fwin, flen = _average(frames, sp, falls, base)
+    if not len(fwin):
+        return result
+    # mirrored, the fall is a rising step of the same height
+    f = _summary(level - fwin, height)
+    avg = fwin.mean(axis=0)
+    result.fall_steps = len(fwin)
+    result.fall_delay_ms = f['delay_ms']
+    result.fall_ms = f['rise_ms']
+    result.fall_overshoot_pct = f['overshoot_pct']
+    result.fall_settle_ms = f['settle_ms']
+    result.trace_fall_measured_ma = avg
+    result.trace_fall_setpoint_ma = np.concatenate([
+        np.full(SAMPLES_PER_FRAME, float(level)),
+        np.full(flen * SAMPLES_PER_FRAME, float(base))])
     return result
 
 

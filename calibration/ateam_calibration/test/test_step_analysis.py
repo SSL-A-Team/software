@@ -105,3 +105,60 @@ def test_hold_clamped_by_the_motor_uses_its_echo():
     r = sa.analyze_hold(frames, 900, locked=False)
     assert abs(r.mean_ma - 801) < 1e-9
     assert abs(r.error_ma - 1) < 1e-9
+
+
+def based_frames(base, top, half, periods, rise, fall):
+    """
+    The bench's STEP_TRAIN with a base, as the motor reports it: from 0, each
+    period top for `half` frames then base for `half`, then 0 at disarm.
+
+    rise / fall: f(t_s) -> fraction of the step done t_s after it.
+    """
+    frames, ts = [], 1_000_000
+    t_frame = np.arange(sa.SAMPLES_PER_FRAME) / sa.SAMPLE_RATE_HZ
+    for _ in range(5):
+        frames.append(sa.Frame(ts, 0, np.zeros(sa.SAMPLES_PER_FRAME)))
+        ts += sa.FRAME_US
+    for p in range(periods):
+        for up in (True, False):
+            for k in range(half):
+                t = k / 1000.0 + t_frame
+                if up:
+                    lo = 0 if p == 0 else base
+                    x = lo + (top - lo) * rise(t)
+                else:
+                    x = top - (top - base) * fall(t)
+                frames.append(sa.Frame(ts, top if up else base, x))
+                ts += sa.FRAME_US
+    frames.append(sa.Frame(ts, 0, np.full(sa.SAMPLES_PER_FRAME, float(base))))
+    # each frame's samples are the previous millisecond's block
+    for f, prev in zip(reversed(frames), reversed([None] + frames[:-1])):
+        f.samples_ma = prev.samples_ma if prev is not None else np.zeros(sa.SAMPLES_PER_FRAME)
+    return frames
+
+
+def test_steps_from_a_base_measure_rise_and_fall():
+    zeta, wn = 0.5, 2 * math.pi * 800
+
+    def step(t):
+        return second_order_step(t - 0.0005, zeta, wn)
+
+    frames = based_frames(200, 600, 10, 6, step, step)
+    r = sa.analyze_steps(frames, 600, base_ma=200)
+    assert r.base_ma == 200 and r.target_ma == 600
+    # the first rise is from 0, not the base
+    assert r.steps == 5
+    assert abs(r.overshoot_pct - 16.3) < 1.0
+    assert abs(r.rise_ms - 0.33) < 0.08
+    assert abs(r.peak_ma - (200 + 400 * 1.163)) < 5
+    assert r.fall_steps == 6
+    assert abs(r.fall_overshoot_pct - 16.3) < 1.0
+    assert abs(r.fall_ms - 0.33) < 0.08
+    assert r.trace_setpoint_ma[0] == 200 and r.trace_fall_setpoint_ma[0] == 600
+    assert len(r.trace_fall_measured_ma) == len(r.trace_fall_setpoint_ma)
+
+
+def test_zero_base_has_no_fall_metrics():
+    frames = step_train_frames(800, 20, 10, 0.5, 2 * math.pi * 800)
+    r = sa.analyze_steps(frames, 800)
+    assert r.fall_steps == 0

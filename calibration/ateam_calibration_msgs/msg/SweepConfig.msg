@@ -7,10 +7,20 @@ uint8 wheel                    # 0 FL, 1 BL, 2 BR, 3 FR
 # current and unlocks at the end.
 uint8 commutation_lock_hall
 
-float64 setpoint_ma            # step height; at most 400 free, 800 locked
-uint32 step_period_ms          # step train period; on for the second half
+float64 setpoint_ma            # step top; at most 400 free, 2400 locked
+# Step bottom: the bench's STEP_TRAIN runs setpoint_ma for the first half of
+# each period and this for the second. 0 steps from off. Above 0 (and below
+# setpoint_ma) the falling edge is the loop pulling the current down to the
+# base rather than the output turning off, and is measured too; the train runs
+# one extra period, since its first rise starts from 0.
+float64 step_base_ma
+uint32 step_period_ms          # step train period
 uint32 step_cycles             # steps per point
-uint32 hold_ms                 # hold at the setpoint after the steps, for noise; 0 skips
+# hold at the setpoint after the steps, for noise and the winding resistance;
+# 0 skips. Locked above 800 mA a hold of at least 100 ms is required: each
+# point's resistance is compared with the sweep's first, and a rise over 10 %
+# (about 25 C of copper heating) stops the sweep.
+uint32 hold_ms
 uint32 rest_ms                 # off between points
 uint32 repeats                 # runs of each point
 

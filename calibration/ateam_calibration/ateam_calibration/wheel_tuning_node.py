@@ -23,14 +23,18 @@
 Drives a robot running the bench-wheel-torque image (through the radio
 bridge's USB link) over a grid of current loop constants and filter lengths on
 one wheel, and measures each: an averaged step response from the bench's step
-train, then noise and its spectrum from a hold. Results publish after every
+train (rising, and with a step base falling too), then noise and its spectrum
+from a hold. Results publish after every
 point and save to disk.
 
-Safety, on top of the board's own limits (400 mA free, 800 mA in commutation
+Safety, on top of the board's own limits (400 mA free, 2400 mA in commutation
 lock, armed timeouts, disarm on motor error):
   - each arm is bounded by the profile's own cycle count and timeout
   - any motor error, a wheel speed or a sustained current above the limits,
     or a lost commutation lock disarms at once and stops the sweep
+  - locked above 800 mA, each point's hold measures the winding resistance;
+    a rise of more than 10 % over the sweep's first point (about 25 C)
+    stops the sweep
   - the bench goes to mode OFF at the end of every phase, on stop, on any
     failure and on shutdown; the wheel's constants are restored and the lock
     released at the end
@@ -85,7 +89,14 @@ MOTOR_ERROR_FIELDS = (
 
 # limits; the board enforces the same setpoint ceilings
 MAX_FREE_SETPOINT_MA = 400.0
-MAX_LOCKED_SETPOINT_MA = 800.0
+# the DF45's continuous rating (CCM_COMMUTATION_LOCK_MAX_CURRENT_MA)
+MAX_LOCKED_SETPOINT_MA = 2400.0
+# above this, locked, the winding resistance guard runs and needs a hold
+THERMAL_GUARD_ABOVE_MA = 800.0
+THERMAL_MIN_HOLD_MS = 100
+# copper: +0.39 %/C, so 10 % is about 25 C
+RESISTANCE_RISE_LIMIT = 0.10
+COPPER_TEMPCO_PER_C = 0.0039
 MAX_LOCKED_ARM_MS = 9000          # the board caps a locked arm at 10 s
 MAX_FREE_ARM_MS = 30000
 MAX_POINTS = 400
@@ -176,6 +187,7 @@ class WheelTuningNode(Node):
         self.status = SweepStatus(state=SweepStatus.STATE_IDLE, robot_id=-1)
         self.status_started = 0.0
         self.result = None
+        self.resistance_baseline = None
 
         # Telemetry arrives at 2000 messages/s (extended + bench, 1 kHz each).
         # The multithreaded executor's per-callback overhead tops out near
@@ -359,13 +371,20 @@ class WheelTuningNode(Node):
         if not 0 < cfg.setpoint_ma <= ceiling:
             return (f'setpoint {cfg.setpoint_ma:.0f} mA outside (0, {ceiling:.0f}] '
                     f'({"locked" if locked else "free"})')
+        if not 0 <= cfg.step_base_ma < cfg.setpoint_ma:
+            return f'step_base_ma {cfg.step_base_ma:.0f} must be 0 or more and below the setpoint'
         if cfg.step_period_ms < 4 or cfg.step_period_ms % 2 or cfg.step_period_ms > 2000:
             return 'step_period_ms must be even, 4..2000'
+        needs_hold = locked and cfg.setpoint_ma > THERMAL_GUARD_ABOVE_MA
+        if needs_hold and cfg.hold_ms < THERMAL_MIN_HOLD_MS:
+            return (f'locked above {THERMAL_GUARD_ABOVE_MA:.0f} mA, hold_ms must be at least '
+                    f'{THERMAL_MIN_HOLD_MS}: the hold measures the winding resistance for the '
+                    'heating guard')
         if not 1 <= cfg.step_cycles <= 1000:
             return 'step_cycles must be 1..1000'
         arm_cap = MAX_LOCKED_ARM_MS if locked else MAX_FREE_ARM_MS
-        if cfg.step_period_ms * cfg.step_cycles > arm_cap:
-            return f'step train {cfg.step_period_ms * cfg.step_cycles} ms over the {arm_cap} ms arm limit'
+        if self._train_ms(cfg) > arm_cap:
+            return f'step train {self._train_ms(cfg):.0f} ms over the {arm_cap} ms arm limit'
         if cfg.hold_ms > arm_cap:
             return f'hold {cfg.hold_ms} ms over the {arm_cap} ms arm limit'
         if not cfg.filter_lens:
@@ -427,8 +446,22 @@ class WheelTuningNode(Node):
         return cl.RawGains(g.kp, g.ki, g.ilim, g.anti_jitter, g.filter_len)
 
     @staticmethod
-    def _estimate_s(cfg: SweepConfig, runnable: int) -> float:
-        per_point = (0.4 + cfg.step_period_ms * cfg.step_cycles / 1000 + cfg.rest_ms / 1000
+    def _train_cycles(cfg: SweepConfig) -> int:
+        """Step train periods to run.
+
+        With a base, the first rise starts from 0 rather than the base and is
+        not used, so the train runs one more period.
+        """
+        return cfg.step_cycles + (1 if cfg.step_base_ma > 0 else 0)
+
+    @classmethod
+    def _train_ms(cls, cfg: SweepConfig) -> float:
+        """How long the step train keeps the wheel armed."""
+        return cfg.step_period_ms * cls._train_cycles(cfg)
+
+    @classmethod
+    def _estimate_s(cls, cfg: SweepConfig, runnable: int) -> float:
+        per_point = (0.4 + cls._train_ms(cfg) / 1000 + cfg.rest_ms / 1000
                      + (cfg.hold_ms / 1000 + 0.2 if cfg.hold_ms else 0))
         align = (ALIGN_MS / 1000 + 0.5) if cfg.commutation_lock_hall else 0
         return align + 1.0 + runnable * max(cfg.repeats, 1) * per_point
@@ -619,22 +652,7 @@ class WheelTuningNode(Node):
         try:
             self._require(self._set(robot, BENCH_WHEEL_TORQUE,
                                     [1 << w, MODE_CURRENT, 1] + setpoints), 'arm')
-            end = time.monotonic() + deadline_s
-            seen_armed = False
-            while time.monotonic() < end:
-                self._check()
-                with self.lock:
-                    latest = self.bench[robot][-1] if self.bench[robot] else None
-                if latest is not None:
-                    armed = bool(latest.state & STATE_ARMED)
-                    seen_armed = seen_armed or armed
-                    if latest.state & STATE_DISARMED_ON_ERROR:
-                        raise SweepAborted(f'the bench disarmed on a {WHEEL_NAMES[w]} motor error')
-                    if seen_armed and not armed:
-                        break
-                time.sleep(0.01)
-            else:
-                raise RuntimeError('the bench did not finish the profile in time')
+            self._wait_for_disarm(robot, w, deadline_s)
         finally:
             with self.lock:
                 frames = self.capture[1]
@@ -648,6 +666,23 @@ class WheelTuningNode(Node):
                         float(f.vcmd_mv[w]), float(f.speed_rads[w])) for f in frames]
         max_speed = max((abs(f.speed_rads[w]) for f in frames), default=math.nan)
         return out, max_speed
+
+    def _wait_for_disarm(self, robot: int, w: int, deadline_s: float):
+        end = time.monotonic() + deadline_s
+        seen_armed = False
+        while time.monotonic() < end:
+            self._check()
+            with self.lock:
+                latest = self.bench[robot][-1] if self.bench[robot] else None
+            if latest is not None:
+                armed = bool(latest.state & STATE_ARMED)
+                seen_armed = seen_armed or armed
+                if latest.state & STATE_DISARMED_ON_ERROR:
+                    raise SweepAborted(f'the bench disarmed on a {WHEEL_NAMES[w]} motor error')
+                if seen_armed and not armed:
+                    return
+            time.sleep(0.01)
+        raise RuntimeError('the bench did not finish the profile in time')
 
     def _guard(self, cfg, locked: bool, speed_override=0.0, setpoint=None) -> Guard:
         sp = cfg.setpoint_ma if setpoint is None else setpoint
@@ -677,7 +712,7 @@ class WheelTuningNode(Node):
         align_ma = min(ALIGN_MA, cfg.setpoint_ma)
         self._arm_and_capture(
             cfg, Guard(w, ALIGN_SPEED_LIMIT_RADS, 2 * align_ma + 200, True),
-            [PROFILE_HOLD, 100, 0, ALIGN_MS], align_ma, ALIGN_MS / 1000 + 2.0)
+            [PROFILE_HOLD, 100, 0, ALIGN_MS, 0], align_ma, ALIGN_MS / 1000 + 2.0)
 
     def _run_point(self, cfg, point: TuningPoint, locked: bool):
         raw = self._raw(point.gains)
@@ -687,45 +722,81 @@ class WheelTuningNode(Node):
             point.status = TuningPoint.STATUS_FAILED
             point.reason = f'constants not taken: {reason}'
             return
-        period, cycles = cfg.step_period_ms, cfg.step_cycles
+        period, cycles = cfg.step_period_ms, self._train_cycles(cfg)
         self._phase('step train')
+        # the board steps between the setpoint (first half period) and the base
         frames, max_speed = self._arm_and_capture(
             cfg, self._guard(cfg, locked),
-            [PROFILE_STEP_TRAIN, period, cycles, period * cycles + 300],
+            [PROFILE_STEP_TRAIN, period, cycles, period * cycles + 300, cfg.step_base_ma],
             cfg.setpoint_ma, period * cycles / 1000 + 2.0)
-        steps = sa.analyze_steps(frames, cfg.setpoint_ma)
+        steps = sa.analyze_steps(frames, cfg.setpoint_ma, cfg.step_base_ma)
         hold = sa.HoldResult()
         if cfg.hold_ms:
             self._phase('hold')
             hold_frames, hold_speed = self._arm_and_capture(
-                cfg, self._guard(cfg, locked), [PROFILE_HOLD, 100, 0, cfg.hold_ms],
+                cfg, self._guard(cfg, locked), [PROFILE_HOLD, 100, 0, cfg.hold_ms, 0],
                 cfg.setpoint_ma, cfg.hold_ms / 1000 + 2.0)
             hold = sa.analyze_hold(hold_frames, cfg.setpoint_ma, locked)
             max_speed = max(max_speed, hold_speed)
 
         m = StepMetrics()
         for name in ('steps', 'delay_ms', 'rise_ms', 'overshoot_pct', 'settle_ms', 'peak_ma',
-                     'bandwidth_hz', 'est_phase_margin_deg', 'rise_ms_sd', 'overshoot_pct_sd'):
-            setattr(m, name, getattr(steps, name) if name == 'steps' else float(getattr(steps, name)))
+                     'bandwidth_hz', 'est_phase_margin_deg', 'rise_ms_sd', 'overshoot_pct_sd',
+                     'fall_steps', 'fall_delay_ms', 'fall_ms', 'fall_overshoot_pct',
+                     'fall_settle_ms'):
+            v = getattr(steps, name)
+            setattr(m, name, v if name.endswith('steps') else float(v))
         for name in ('mean_ma', 'error_ma', 'noise_sd_ma', 'noise_sd_1ms_ma', 'ripple_hz',
                      'ripple_ma', 'vcmd_mv', 'resistance_ohm'):
             setattr(m, name, float(getattr(hold, name)))
         m.max_speed_rads = float(max_speed)
+        m.resistance_rise_pct = math.nan
         point.metrics = m
         point.trace_dt_us = 1e6 / sa.SAMPLE_RATE_HZ
         point.trace_setpoint_ma = steps.trace_setpoint_ma.astype(float).tolist()
         point.trace_measured_ma = steps.trace_measured_ma.astype(float).tolist()
+        point.trace_fall_setpoint_ma = steps.trace_fall_setpoint_ma.astype(float).tolist()
+        point.trace_fall_measured_ma = steps.trace_fall_measured_ma.astype(float).tolist()
         point.spectrum_freq_hz = hold.spectrum_freq_hz.astype(float).tolist()
         point.spectrum_amp_ma = hold.spectrum_amp_ma.astype(float).tolist()
-        if steps.steps == 0:
+        if cfg.step_base_ma > 0 and steps.steps and abs(steps.base_ma - cfg.step_base_ma) > 0.5:
+            # e.g. a bench image without the profile base: its steps and
+            # falls are to 0, not the base asked for
+            point.status = TuningPoint.STATUS_FAILED
+            point.reason = (f'the bench stepped from {steps.base_ma:.0f} mA, not the '
+                            f'{cfg.step_base_ma:.0f} mA base')
+        elif steps.steps == 0:
             point.status = TuningPoint.STATUS_FAILED
             expected = period * cycles
             point.reason = (f'no complete steps in the telemetry ({len(frames)} frames '
                             f'captured, about {expected} expected)')
         else:
             point.status = TuningPoint.STATUS_OK
+            notes = []
             if abs(steps.target_ma - cfg.setpoint_ma) > 0.5:
-                point.reason = f'the motor limited the step to {steps.target_ma:.0f} mA'
+                notes.append(f'the motor limited the step to {steps.target_ma:.0f} mA')
+            point.reason = '; '.join(notes)
+
+    def _check_heating(self, cfg, point: TuningPoint, locked: bool):
+        """Track the winding resistance; above 800 mA locked, stop on a 10 % rise."""
+        if not locked or point.status != TuningPoint.STATUS_OK:
+            return
+        r = point.metrics.resistance_ohm
+        if not math.isfinite(r) or r <= 0:
+            if cfg.setpoint_ma > THERMAL_GUARD_ABOVE_MA:
+                # the guard needs every point's resistance; without it, stop
+                raise SweepAborted(
+                    'no winding resistance from the hold, so heating cannot be watched')
+            return
+        if self.resistance_baseline is None:
+            self.resistance_baseline = r
+        rise = r / self.resistance_baseline - 1
+        point.metrics.resistance_rise_pct = rise * 100
+        if cfg.setpoint_ma > THERMAL_GUARD_ABOVE_MA and rise > RESISTANCE_RISE_LIMIT:
+            base = self.resistance_baseline
+            raise SweepAborted(
+                f'winding resistance up {rise * 100:.0f} % ({r:.3f} against {base:.3f} ohm, '
+                f'about {rise / COPPER_TEMPCO_PER_C:.0f} C of heating); let the motor cool')
 
     def _run(self, cfg: SweepConfig, plan: list):
         robot = cfg.robot_id
@@ -745,6 +816,7 @@ class WheelTuningNode(Node):
             if locked:
                 self._align(cfg)
 
+            self.resistance_baseline = None
             done = 0
             for repeat in range(max(cfg.repeats, 1)):
                 for planned in plan:
@@ -759,6 +831,7 @@ class WheelTuningNode(Node):
                                  f'N {g.filter_len} ({g.kp_v_per_a:.2f} V/A, zero {g.pi_zero_hz:.0f} Hz)')
                         try:
                             self._run_point(cfg, point, locked)
+                            self._check_heating(cfg, point, locked)
                         except SweepAborted as e:
                             point.status = TuningPoint.STATUS_ABORTED
                             point.reason = str(e)
