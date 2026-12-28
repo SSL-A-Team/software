@@ -36,7 +36,8 @@ There are no launch files here. The tools that use the analysis package:
 
 | Command | What it does |
 |---|---|
-| `ros2 launch ateam_bringup bench_usb.launch.py` | Wheel current loop tuning on the bench (USB bridge, the `wheel_tuning` node, foxglove_bridge); see `calibration/ateam_calibration` |
+| `ros2 launch ateam_calibration_gui wheel_tuning.launch.py` | Wheel current loop tuning on the bench, with the Lichtblick panel; see `calibration/ateam_calibration_gui` |
+| `ros2 launch ateam_bringup bench_usb.launch.py` | The same without Lichtblick |
 
 ## Changing it
 

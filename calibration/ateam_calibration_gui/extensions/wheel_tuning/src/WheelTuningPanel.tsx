@@ -48,6 +48,10 @@ import {
   toArray,
 } from "./types";
 
+// The match image's current loop tuning (firmware motor-controller/bin/wheel-torque/main.c):
+// marked in the results table.
+const MATCH_TUNING = { filter_len: 8, kp: 421, ki: 225 };
+
 const FILTER_COLORS: Record<number, string> = {
   32: "#1f77b4",
   16: "#ff7f0e",
@@ -94,9 +98,9 @@ const DEFAULT_FORM: FormState = {
   holdMs: "300",
   restMs: "1000",
   repeats: "1",
-  filterLens: [32, 16, 8],
+  filterLens: [16, 8],
   gainMode: GAIN_MODE_PHASE_MARGIN,
-  phaseMargins: "30, 45, 60",
+  phaseMargins: "45, 55, 65",
   kps: "0.5, 1, 2",
   zeros: "",
   ilimV: "0",
@@ -850,6 +854,11 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
                         <td style={{ ...td, color: FILTER_COLORS[p.gains.filter_len] }}>{p.gains.filter_len}</td>
                         <td style={td}>
                           {p.gains.kp}/{p.gains.ki}
+                          {p.gains.filter_len === MATCH_TUNING.filter_len &&
+                          p.gains.kp === MATCH_TUNING.kp &&
+                          p.gains.ki === MATCH_TUNING.ki
+                            ? " (match)"
+                            : ""}
                         </td>
                         <td style={td}>{fmt(p.gains.kp_v_per_a, 2)}</td>
                         <td style={td}>{fmt(p.gains.pi_zero_hz, 0)}</td>

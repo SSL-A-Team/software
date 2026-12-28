@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Moved from the controls repo to the software repo's ateam_calibration_gui
+  package, which installs it and the wheel tuning layout and launches
+  Lichtblick with both (`ros2 launch ateam_calibration_gui wheel_tuning.launch.py`).
+- Defaults: filter N 16 and 8, phase margin targets 45, 55 and 65 deg.
+- The results table marks the match image's tuning (N 8, kP 421 / kI 225).
+
 ## 0.3.0
 
 - Step base field: above 0 the bench's step train steps between the base and

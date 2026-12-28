@@ -1,7 +1,7 @@
 # Wheel tuning panel (Lichtblick)
 
 A Lichtblick panel for the wheel current loop tuning sweeps run by the
-`wheel_tuning` node (`ateam_calibration` in the software repo). It sets up a
+`wheel_tuning` node (`ateam_calibration`). It sets up a
 sweep of current loop constants and filter lengths in physical units, shows
 the fixed point values, the firmware bounds and the model's crossover and
 phase margin before anything runs, runs and stops the sweep, and plots the
@@ -13,20 +13,23 @@ bounds checking and analysis.
 
 **Full guide** (setup, safety, sweep fields, what each metric means, its
 limits, putting constants into firmware, results so far): `README.md` in
-the software repo's `calibration/ateam_calibration` package.
+the `calibration/ateam_calibration` package.
 
 ## Run
 
 On the bench machine, with the robot on USB running `bench-wheel-torque`:
 
-    ros2 launch ateam_bringup bench_usb.launch.py
+    ros2 launch ateam_calibration_gui wheel_tuning.launch.py
 
-This starts the radio bridge's USB link, the `wheel_tuning` node and
-`foxglove_bridge` on `ws://localhost:8765` (localhost only, since clients can
-start sweeps; `foxglove_address:=0.0.0.0` opens it).
+This starts everything `ateam_bringup bench_usb.launch.py` does (the radio
+bridge's USB link, the `wheel_tuning` node and `foxglove_bridge` on
+`ws://localhost:8765`, localhost only since clients can start sweeps) and
+opens Lichtblick with this panel, connected. Its arguments pass through, e.g.
+`usb_port:=/dev/ttyACM0`. Closing Lichtblick stops the launch.
 
-In Lichtblick: open a connection to `ws://localhost:8765` (Foxglove WebSocket),
-then add the **Wheel Tuning** panel.
+That Lichtblick window runs from its own profile, rebuilt every launch, so
+layout changes made there are not kept; change `layouts/wheel_tuning.json`
+in the package instead.
 
 ## Using it
 
@@ -49,10 +52,11 @@ then add the **Wheel Tuning** panel.
 Sweeps save on the node (`~/ateam_calibration/wheel_tuning/*.json`) and can be
 reloaded from **Saved sweeps**.
 
-## Build and install
+## Build
+
+colcon builds and installs it with the package (it runs `npm ci` and a
+production build). To work on it on its own:
 
     npm install
-    npm run package          # ateam-wheel-tuning-<version>.foxe
-    npm run local-install    # into ~/.lichtblick-suite/extensions
-
-Or drag the `.foxe` onto the Lichtblick window.
+    npm run typecheck
+    npm run package          # ateam-wheel-tuning-<version>.foxe, for another Lichtblick

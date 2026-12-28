@@ -30,10 +30,11 @@ differently.
 | USB bridge (`usb_bridge_node`) | `radio/ateam_radio_bridge` | Talks to the robot over `/dev/ateam_bench` and publishes the usual `/robot_feedback/...` topics, plus `/robot_feedback/bench/robotN`. Serves `/set_firmware_param` and `/get_firmware_param`. |
 | `wheel_tuning` node | this package | Plans and runs sweeps, analyses each point, saves records. `sweep.py` plans and runs a sweep and owns its guards, with no rclpy (its tests run it against a fake bench); `bench_client.py` is the bench over ROS; `bench.py` the bench protocol; `records.py` the files; `wheel_tuning_node.py` the topics and services. |
 | `foxglove_bridge` | ROS package | Lets Lichtblick subscribe to topics and call the node's services. |
-| Wheel Tuning panel | controls repo, `analysis/lichtblick/wheel_tuning_extension` | Sets up and runs sweeps, plots results. |
+| Wheel Tuning panel | `calibration/ateam_calibration_gui`, `extensions/wheel_tuning` | Sets up and runs sweeps, plots results. |
 
-`ateam_bringup/launch/bench_usb.launch.py` starts the bridge, the node and
-`foxglove_bridge` together.
+`ateam_calibration_gui/launch/wheel_tuning.launch.py` starts the bridge, the
+node and `foxglove_bridge` (through `ateam_bringup/launch/bench_usb.launch.py`)
+and opens Lichtblick with the panel.
 
 All fixed-point conversion, bounds checking and analysis happen in the node.
 The panel only displays and calls services, so the same numbers come out of a
@@ -49,20 +50,10 @@ script or `ros2 service call`.
 2. **foxglove_bridge.** `sudo apt install ros-jazzy-foxglove-bridge`.
 3. **Build the workspace** as usual (`colcon build`). The packages involved
    are `ateam_radio_bridge`, `ateam_radio_msgs`, `ateam_msgs`,
-   `ateam_calibration`, `ateam_calibration_msgs` and `ateam_bringup`.
-4. **Lichtblick 1.32 or later.** Older versions can't connect to
-   foxglove_bridge 3.x.
-5. **The panel.** In the controls repo:
-
-   ```
-   cd analysis/lichtblick/wheel_tuning_extension
-   npm install
-   npm run package        # writes ateam.ateam-wheel-tuning-<version>.foxe
-   ```
-
-   Drag the `.foxe` onto the Lichtblick window, or run `npm run local-install`.
-   When updating, uninstall the old version under Extensions first if the
-   panel doesn't change.
+   `ateam_calibration`, `ateam_calibration_msgs`, `ateam_calibration_gui`
+   (which builds the panel with npm) and `ateam_bringup`.
+4. **Lichtblick 1.32 or later** on the PATH as `lichtblick`. Older versions
+   can't connect to foxglove_bridge 3.x.
 
 ## Starting a bench session
 
@@ -80,17 +71,18 @@ script or `ros2 service call`.
 3. Start the stack from the software workspace:
 
    ```
-   ros2 launch ateam_bringup bench_usb.launch.py
+   ros2 launch ateam_calibration_gui wheel_tuning.launch.py
    ```
 
-   The bridge logs `USB link: robot N on /dev/ateam_bench` once the robot
+   Lichtblick opens on the wheel tuning layout, connected. The bridge logs `USB link: robot N on /dev/ateam_bench` once the robot
    says hello. If it reports a hash mismatch, the bench image was built
    against a different packet definition from the workspace; rebuild
    whichever is older.
-4. In Lichtblick choose **Open connection → Foxglove WebSocket**,
-   `ws://localhost:8765`, then add the **wheel-tuning** panel.
-   The panel's top bar should show the robot number and **telemetry ok**,
-   and the live trace should be moving.
+4. The panel's top bar should show the robot number and **telemetry ok**,
+   and the live trace should be moving. Closing Lichtblick stops the launch.
+   `ros2 launch ateam_bringup bench_usb.launch.py` runs the same stack
+   without opening Lichtblick, for a Lichtblick you connect yourself
+   (Foxglove WebSocket, `ws://localhost:8765`).
 
 `foxglove_bridge` only listens on 127.0.0.1, because anyone connected can
 start a sweep and drive the motors. To view from another machine, use an SSH
@@ -324,6 +316,7 @@ model, limits and abort thresholds.
 | Symptom | Likely cause |
 |---|---|
 | Panel says the data source can't call services | Connected to a bag or another source, not foxglove_bridge, or Lichtblick older than 1.32. |
+| The launch log shows `Error: ENOENT ... stat '.../lichtblick:/open?ds=...'` | Harmless: Lichtblick checks every argument to see if it's a file to open, including the connection link, and logs the miss. It still connects. |
 | Lichtblick won't connect | The launch isn't running, or Lichtblick isn't on the same machine (the bridge only listens on localhost). Check `ss -ltn \| grep 8765`. |
 | Telemetry shows "none" | Bench image not running, wrong `/dev/ateam_bench`, or a hash mismatch in the bridge log. |
 | Start refused: "no telemetry from robot N" | As above, or the robot number doesn't match the robot on USB. |
