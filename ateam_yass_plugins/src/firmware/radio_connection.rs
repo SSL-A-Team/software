@@ -205,6 +205,7 @@ impl RadioConnection {
                         1,
                         0,
                         0,
+                        0,
                     ),
                     battery_percent: 100,
                     kicker_charge_percent: 100,
