@@ -16,7 +16,6 @@ setup(
     maintainer_email='noreply@ateam.invalid',
     description='Bench and field calibration nodes.',
     license='MIT',
-    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'wheel_tuning_node = ateam_calibration.wheel_tuning_node:main',

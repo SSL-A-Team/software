@@ -50,12 +50,12 @@ import os
 import threading
 import time
 
-from ateam_calibration import current_loop as cl
-from ateam_calibration import step_analysis as sa
 from ateam_calibration_msgs.msg import (
     CurrentLoopGains, CurrentLoopModel, LiveTrace, StepMetrics, SweepConfig, SweepResult,
     SweepStatus, TuningPoint)
 from ateam_calibration_msgs.srv import ListSweeps, LoadSweep, PreviewGains, StartSweep
+from ateam_controls_analysis import current_loop as cl
+from ateam_controls_analysis import step_analysis as sa
 from ateam_msgs.srv import GetFirmwareParameter, SetFirmwareParameter
 from ateam_radio_msgs.msg import BenchTelemetry, ExtendedTelemetry, LinkStatus
 import numpy as np

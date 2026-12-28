@@ -169,7 +169,7 @@ and phase margin, without running anything.
 The node models the current loop as the coil (L, R) driven through the
 loop's delay: half the filter's length plus 1.5 samples at 40 kHz. Raw
 constants convert as Kp (V/A) = kP / 1024 × 2.8 and
-Ki (V/(A·s)) = kI / 8192 × 40000 × 2.8. Code: `ateam_calibration/current_loop.py`.
+Ki (V/(A·s)) = kI / 8192 × 40000 × 2.8. Code: `current_loop.py` in `ateam_controls_analysis` (controls repo, `python/`).
 
 ## Reading the results
 
