@@ -1,8 +1,7 @@
 // Copyright 2026 A Team
 //
-// A small SVG chart: lines and markers, linear or log axes, a legend and a
-// hover readout. Enough for step traces, spectra and metric sweeps without a
-// charting dependency.
+// A small SVG chart (lines, markers, linear or log axes, legend, hover
+// readout), to avoid a charting dependency.
 
 import { ReactElement, useEffect, useId, useMemo, useRef, useState } from "react";
 

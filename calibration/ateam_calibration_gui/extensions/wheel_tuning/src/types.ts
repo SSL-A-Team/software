@@ -1,9 +1,7 @@
 // Copyright 2026 A Team
 //
-// Shapes of the ateam_calibration_msgs messages and services as they arrive
-// through foxglove_bridge. float32[] arrives as a Float32Array, other arrays as
-// typed arrays or plain arrays, so everything array-like is read through
-// toArray().
+// ateam_calibration_msgs as foxglove_bridge delivers them. Arrays may arrive
+// typed or plain, so read them through toArray().
 
 export type NumArray = ArrayLike<number>;
 

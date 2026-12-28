@@ -21,8 +21,8 @@ On the bench machine, with the robot on USB running `bench-wheel-torque`:
 
     ros2 launch ateam_calibration_gui wheel_tuning.launch.py
 
-This starts everything `ateam_bringup bench_usb.launch.py` does (the radio
-bridge's USB link, the `wheel_tuning` node and `foxglove_bridge` on
+This starts everything `ateam_bringup bench_usb.launch.py` does (the USB
+bridge, the `wheel_tuning` node and `foxglove_bridge` on
 `ws://localhost:8765`, localhost only since clients can start sweeps) and
 opens Lichtblick with this panel, connected. Its arguments pass through, e.g.
 `usb_port:=/dev/ttyACM0`. Closing Lichtblick stops the launch.

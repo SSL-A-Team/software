@@ -4,8 +4,7 @@ project(ateam_calibration_gui)
 find_package(ament_cmake REQUIRED)
 
 # Lichtblick extensions, built with npm in the build tree and installed
-# unpacked, the way Lichtblick keeps them in <home>/.lichtblick-suite/extensions.
-# The wheel_tuning launch file copies them into its own Lichtblick home.
+# unpacked, as Lichtblick keeps them in <home>/.lichtblick-suite/extensions.
 set(EXT_NAME wheel_tuning)
 set(EXT_SRC ${CMAKE_CURRENT_SOURCE_DIR}/extensions/${EXT_NAME})
 set(EXT_BUILD ${CMAKE_CURRENT_BINARY_DIR}/extensions/${EXT_NAME})

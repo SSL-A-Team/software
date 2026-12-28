@@ -1,16 +1,8 @@
 // Copyright 2026 A Team
 //
-// Wheel current loop tuning panel.
-//
-// Front end for the ateam_calibration wheel_tuning node: set up a sweep of
-// current loop constants and filter lengths in physical units (the node does
-// the fixed point conversion and the bounds, and the panel shows both before
-// anything runs), dry run it to see the plan, run and stop it, and look at the
-// results: per point step response, spectrum and metrics, and the metrics
-// across the sweep against the model.
-//
-// The panel computes nothing itself. Everything goes through the node's
-// services and topics, so a bag of /wheel_tuning/sweep replays the same view.
+// Wheel current loop tuning panel, a front end for the ateam_calibration
+// wheel_tuning node: set up, dry run, run and stop sweeps, and view results.
+// It computes nothing itself, so a bag of /wheel_tuning/sweep replays the view.
 
 import { Immutable, MessageEvent, PanelExtensionContext } from "@lichtblick/suite";
 import { CSSProperties, ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -48,8 +40,7 @@ import {
   toArray,
 } from "./types";
 
-// The match image's current loop tuning (firmware motor-controller/bin/wheel-torque/main.c):
-// marked in the results table.
+// The match image's tuning (firmware motor-controller/bin/wheel-torque/main.c).
 const MATCH_TUNING = { filter_len: 8, kp: 421, ki: 225 };
 
 const FILTER_COLORS: Record<number, string> = {
@@ -376,38 +367,35 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
   // coloured by filter length, so the plots are never empty after a sweep.
   const overlayAll = selected.length === 0;
 
-  // rising steps, and with a step base the falling ones, from one builder
   const buildSteps = (fall: boolean): Series[] => {
     const meas = (p: TuningPoint) => toArray(fall ? p.trace_fall_measured_ma : p.trace_measured_ma);
     const sp = (p: TuningPoint) => toArray(fall ? p.trace_fall_setpoint_ma : p.trace_setpoint_ma);
     const out: Series[] = [];
     if (overlayAll) {
       const seen = new Set<number>();
-      let first = true;
-      measured.forEach((p) => {
+      for (const p of measured) {
         const y = meas(p);
         if (y.length === 0) {
-          return;
+          continue;
         }
         const x = y.map((_, i) => (i * p.trace_dt_us) / 1000 - 1);
-        if (first) {
+        if (out.length === 0) {
           out.push({ name: "setpoint", color: "#888", x, y: sp(p), dashed: true });
-          first = false;
         }
         const n = p.gains.filter_len;
         out.push({ name: `N=${n}`, color: FILTER_COLORS[n] ?? "#888", x, y, width: 1, noLegend: seen.has(n) });
         seen.add(n);
-      });
+      }
       return out;
     }
-    selected.forEach((idx, k) => {
+    for (const [k, idx] of selected.entries()) {
       const p = points[idx];
       const y = p ? meas(p) : [];
       if (!p || y.length === 0) {
-        return;
+        continue;
       }
       const x = y.map((_, i) => (i * p.trace_dt_us) / 1000 - 1);
-      if (!out.some((q) => q.name === "setpoint")) {
+      if (out.length === 0) {
         out.push({ name: "setpoint", color: "#888", x, y: sp(p), dashed: true });
       }
       out.push({
@@ -416,7 +404,7 @@ function WheelTuningPanel({ context }: { context: PanelExtensionContext }): Reac
         x,
         y,
       });
-    });
+    }
     return out;
   };
   const stepSeries: Series[] = useMemo(() => buildSteps(false), [selected, points, measured, overlayAll]);

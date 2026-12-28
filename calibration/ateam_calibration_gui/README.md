@@ -11,7 +11,7 @@ One command starts the whole bench session:
 
 | Started | From | Role |
 |---|---|---|
-| radio bridge, USB link | `ateam_bringup bench_usb.launch.py` | talks to the robot on `/dev/ateam_bench`, publishes its telemetry, serves the firmware parameter services |
+| USB bridge | `ateam_bringup bench_usb.launch.py` | talks to the robot on `/dev/ateam_bench`, publishes its telemetry, serves the firmware parameter services |
 | `wheel_tuning` node | the same | plans and runs sweeps, analyses them, saves records |
 | `foxglove_bridge` | the same | `ws://localhost:8765`, localhost only, since clients can start sweeps |
 | Lichtblick | this package | opens on the `wheel_tuning` layout with the panel installed, already connected |

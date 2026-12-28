@@ -74,7 +74,7 @@ script or `ros2 service call`.
    ros2 launch ateam_calibration_gui wheel_tuning.launch.py
    ```
 
-   Lichtblick opens on the wheel tuning layout, connected. The bridge logs `USB link: robot N on /dev/ateam_bench` once the robot
+   Lichtblick opens on the wheel tuning layout, connected. The USB bridge logs `Robot N on /dev/ateam_bench` once the robot
    says hello. If it reports a hash mismatch, the bench image was built
    against a different packet definition from the workspace; rebuild
    whichever is older.
