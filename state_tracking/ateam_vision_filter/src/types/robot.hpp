@@ -30,6 +30,7 @@ namespace ateam_vision_filter
 struct Robot
 {
   bool visible = false;
+  bool visible_raw = false;
 
   Eigen::Vector2d position = Eigen::Vector2d::Zero();
   double theta = 0.0;
@@ -44,6 +45,7 @@ struct Robot
   {
     return Robot{
       visible,
+      visible_raw,
       position * -1.0,
       angles::normalize_angle_positive(theta + M_PI),
       velocity * -1.0,

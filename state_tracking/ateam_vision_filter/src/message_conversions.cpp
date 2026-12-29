@@ -51,6 +51,7 @@ ateam_msgs::msg::VisionStateRobot toMsg(const Robot & robot)
 {
   ateam_msgs::msg::VisionStateRobot robot_state_msg;
   robot_state_msg.visible = robot.visible;
+  robot_state_msg.visible_raw = robot.visible_raw;
   robot_state_msg.pose.position.x = robot.position.x();
   robot_state_msg.pose.position.y = robot.position.y();
   robot_state_msg.twist.linear.x = robot.velocity.x();

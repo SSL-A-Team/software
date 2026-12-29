@@ -243,6 +243,7 @@ void Tracker::update_robot_estimate(
     if((now - last_seen) > params_.robot_expiration_time) {
       estimate.visible = false;
     }
+    estimate.visible_raw = false;
     return;
   }
 
@@ -252,6 +253,7 @@ void Tracker::update_robot_estimate(
   const auto new_omega = angles::shortest_angular_distance(estimate.theta, new_theta) / delta_t;
   const auto new_alpha = (new_omega - estimate.omega) / delta_t;
   estimate.visible = true;
+  estimate.visible_raw = true;
   last_seen = now;
   alpha_filter_update(estimate.position, new_pos, params_.robot_alpha);
   alpha_filter_update(estimate.velocity, new_vel, params_.robot_alpha);
