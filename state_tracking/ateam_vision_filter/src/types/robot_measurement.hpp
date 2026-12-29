@@ -30,16 +30,12 @@ namespace ateam_vision_filter
 struct RobotMeasurement
 {
   std::chrono::steady_clock::time_point record_time;
-  uint32_t camera_id;
-  double capture_time;
-  Eigen::Vector2d position;
-  double theta;
-
-  void invert()
-  {
-    position *= -1.0;
-    theta = angles::normalize_angle_positive(theta + M_PI);
-  }
+  uint32_t camera_id = 0;
+  double capture_time = 0.0;
+  Eigen::Vector2d position = Eigen::Vector2d::Zero();
+  double theta = 0.0;
+  Eigen::Vector2d pixel_position = Eigen::Vector2d::Zero();
+  double weight = 0.0;
 };
 
 }  // namespace ateam_vision_filter

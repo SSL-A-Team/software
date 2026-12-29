@@ -41,37 +41,27 @@ struct MeasurementFrame
   std::array<std::vector<RobotMeasurement>, 16> blue_robots;
   std::vector<BallMeasurement> ball;
 
-  void invert()
+  void remove_ignored(
+    const ateam_msgs::msg::FieldInfo::_ignore_side_type ignored_side,
+    const ateam_msgs::msg::FieldInfo::_team_side_type team_side)
   {
-    auto invert_array = [&](auto & target_array) {
-        for (auto & data : target_array) {
-          data.invert();
-        }
-      };
-
-    for (auto & measurement_array : yellow_robots) {
-      invert_array(measurement_array);
-    }
-
-    for (auto & measurement_array : blue_robots) {
-      invert_array(measurement_array);
-    }
-
-    invert_array(ball);
-  }
-
-  void remove_ignored(const ateam_msgs::msg::FieldInfo::_ignore_side_type ignored_side)
-  {
-    auto should_ignore = [&ignored_side](auto & measurement) {
-        switch(ignored_side) {
-          case ateam_msgs::msg::FieldInfo::IGNORE_SIDE_NONE:
-            return false;
-          case ateam_msgs::msg::FieldInfo::IGNORE_SIDE_OURS:
+    auto should_ignore = [&ignored_side, &team_side](auto & measurement) {
+        using ateam_msgs::msg::FieldInfo;
+        if(ignored_side == FieldInfo::IGNORE_SIDE_OURS) {
+          if(team_side == FieldInfo::TEAM_SIDE_NEG) {
             return measurement.position.x() < 0.0;
-          case ateam_msgs::msg::FieldInfo::IGNORE_SIDE_THEIRS:
+          } else {
             return measurement.position.x() > 0.0;
+          }
+        } else if(ignored_side == FieldInfo::IGNORE_SIDE_THEIRS) {
+          if(team_side == FieldInfo::TEAM_SIDE_NEG) {
+            return measurement.position.x() > 0.0;
+          } else {
+            return measurement.position.x() < 0.0;
+          }
+        } else {
+          return false;
         }
-        return false;
       };
     const auto ball_remove_range = std::ranges::remove_if(ball, should_ignore);
     ball.erase(ball_remove_range.begin(), ball_remove_range.end());

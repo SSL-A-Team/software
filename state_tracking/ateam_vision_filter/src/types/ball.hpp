@@ -36,6 +36,16 @@ struct Ball
   Eigen::Vector2d velocity = Eigen::Vector2d::Zero();
 
   Eigen::Vector2d acceleration = Eigen::Vector2d::Zero();
+
+  Ball inverted() const
+  {
+    return Ball{
+      visible,
+      position * -1.0,
+      velocity * -1.0,
+      acceleration * -1.0
+    };
+  }
 };
 
 }  // namespace ateam_vision_filter

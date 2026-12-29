@@ -22,6 +22,7 @@
 #define TRACKER_HPP_
 
 #include <vector>
+#include <unordered_map>
 
 #include <ateam_common/robot_constants.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -30,6 +31,8 @@
 #include "types/robot_measurement.hpp"
 #include "types/measurement_frame.hpp"
 #include "types/world.hpp"
+
+#include "camera_model.hpp"
 
 namespace ateam_vision_filter
 {
@@ -56,6 +59,8 @@ public:
 
   explicit Tracker(rclcpp::Node & node);
 
+  void set_camera_model(const uint32_t id, const CameraModel model);
+
   void add_frame(const MeasurementFrame & frame);
 
   void clear_old_measurements();
@@ -68,6 +73,7 @@ public:
 
 private:
   TrackerParameters params_;
+  std::unordered_map<uint32_t, CameraModel> cameras_;
   std::vector<BallMeasurement> ball_measurements_;
   std::array<std::vector<RobotMeasurement>, 16> blue_measurements_;
   std::array<std::vector<RobotMeasurement>, 16> yellow_measurements_;
@@ -77,14 +83,18 @@ private:
   World estimate_;
 
   void remove_measurements_by_cam_id(const uint32_t id);
-  void add_ball_measurements(const std::vector<BallMeasurement> & measurements);
+  void add_ball_measurements(const MeasurementFrame & frame);
+  void add_weighted_robot_measurements(const MeasurementFrame & frame);
   void update_ball_estimate(double delta_t);
   void update_robot_estimates(double delta_t);
   void update_robot_estimate(
     const std::vector<RobotMeasurement> & measurements, double delta_t,
-    Robot & estimate, std::chrono::steady_clock::time_point & last_seen, uint8_t id);
-  Eigen::Vector2d robot_position_from_measurements(
-    const std::vector<RobotMeasurement> & measurements);
+    Robot & estimate, std::chrono::steady_clock::time_point & last_seen);
+
+  template<typename MeasurementT>
+  Eigen::Vector2d weighted_average_position(const std::vector<MeasurementT> & measurements);
+
+  double weighted_average_theta(const std::vector<RobotMeasurement> & measurements);
 };
 
 }  // namespace ateam_vision_filter

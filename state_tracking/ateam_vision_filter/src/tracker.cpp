@@ -58,16 +58,16 @@ Tracker::Tracker(rclcpp::Node & node)
 {
 }
 
+void Tracker::set_camera_model(const uint32_t id, const CameraModel model)
+{
+  cameras_[id] = model;
+}
+
 void Tracker::add_frame(const MeasurementFrame & frame)
 {
   remove_measurements_by_cam_id(frame.camera_id);
-  add_ball_measurements(frame.ball);
-  for(auto i = 0uz; i < blue_measurements_.size(); ++i) {
-    std::ranges::copy(frame.blue_robots[i], std::back_inserter(blue_measurements_[i]));
-  }
-  for(auto i = 0uz; i < yellow_measurements_.size(); ++i) {
-    std::ranges::copy(frame.yellow_robots[i], std::back_inserter(yellow_measurements_[i]));
-  }
+  add_ball_measurements(frame);
+  add_weighted_robot_measurements(frame);
 }
 
 void Tracker::clear_old_measurements()
@@ -123,26 +123,54 @@ void Tracker::remove_measurements_by_cam_id(const uint32_t id)
   }
 }
 
-void Tracker::add_ball_measurements(const std::vector<BallMeasurement> & measurements)
+void Tracker::add_ball_measurements(const MeasurementFrame & frame)
 {
-  if(measurements.empty()) {
+  if(frame.ball.empty()) {
     return;
   }
+  const auto camera_iter = cameras_.find(frame.camera_id);
+  const auto & camera = camera_iter != cameras_.end() ? camera_iter->second : CameraModel{};
   const auto dist_to_estimate = [this](const auto & m) {
       return (m.position - estimate_.ball.position).norm();
     };
-  const auto closest_measurement = *std::ranges::min_element(measurements, {}, dist_to_estimate);
+  auto closest_measurement = *std::ranges::min_element(frame.ball, {}, dist_to_estimate);
   const auto closest_distance = dist_to_estimate(closest_measurement);
   if(estimate_.ball.visible && closest_distance > params_.ball_distance_threshold) {
     return;
   }
+  closest_measurement.weight = camera.weight(closest_measurement.pixel_position);
   ball_measurements_.push_back(closest_measurement);
+}
+
+
+void Tracker::add_weighted_robot_measurements(const MeasurementFrame & frame)
+{
+  const auto camera_iter = cameras_.find(frame.camera_id);
+  const auto camera = camera_iter != cameras_.end() ? camera_iter->second : CameraModel{};
+  const auto set_weight = [camera](auto m) {
+      m.weight = camera.weight(m.pixel_position);
+      return m;
+    };
+  for(auto i = 0uz; i < blue_measurements_.size(); ++i) {
+    std::ranges::transform(frame.blue_robots[i], std::back_inserter(blue_measurements_[i]),
+        set_weight);
+  }
+  for(auto i = 0uz; i < yellow_measurements_.size(); ++i) {
+    std::ranges::transform(frame.yellow_robots[i], std::back_inserter(yellow_measurements_[i]),
+        set_weight);
+  }
 }
 
 template<typename T>
 void alpha_filter_update(T & field, T value, double alpha)
 {
   field = (value * alpha) + (field * (1.0 - alpha));
+}
+
+void alpha_filter_angle_update(double & field, double value, double alpha)
+{
+  field = angles::normalize_angle(field + (alpha * angles::shortest_angular_distance(field,
+      value)));
 }
 
 void Tracker::update_ball_estimate(double delta_t)
@@ -159,11 +187,7 @@ void Tracker::update_ball_estimate(double delta_t)
   #pragma GCC diagnostic ignored "-Wdangling-pointer"
   ball_last_seen_time_ = now;
   #pragma GCC diagnostic pop
-  const auto pos_sum = std::ranges::fold_left(ball_measurements_, Eigen::Vector2d::Zero().eval(),
-      [](const auto & s, const auto & m) {
-        return (s + m.position).eval();
-  });
-  const auto new_pos = (pos_sum / ball_measurements_.size()).eval();
+  const auto new_pos = weighted_average_position(ball_measurements_);
   const auto new_vel = ((new_pos - estimate_.ball.position) / delta_t).eval();
   const auto new_acc = ((new_vel - estimate_.ball.velocity) / delta_t).eval();
   estimate_.ball.visible = true;
@@ -177,17 +201,17 @@ void Tracker::update_robot_estimates(double delta_t)
 {
   for(auto i = 0uz; i < estimate_.blue_robots.size(); ++i) {
     update_robot_estimate(blue_measurements_[i], delta_t, estimate_.blue_robots[i],
-        blue_bots_last_seen_times_[i], i);
+        blue_bots_last_seen_times_[i]);
   }
   for(auto i = 0uz; i < estimate_.yellow_robots.size(); ++i) {
     update_robot_estimate(yellow_measurements_[i], delta_t, estimate_.yellow_robots[i],
-        yellow_bots_last_seen_times_[i], i);
+        yellow_bots_last_seen_times_[i]);
   }
 }
 
 void Tracker::update_robot_estimate(
   const std::vector<RobotMeasurement> & measurements, double delta_t,
-  Robot & estimate, std::chrono::steady_clock::time_point & last_seen, uint8_t id)
+  Robot & estimate, std::chrono::steady_clock::time_point & last_seen)
 {
   auto visible = true;
   if(measurements.empty()) {
@@ -209,7 +233,7 @@ void Tracker::update_robot_estimate(
     }
   }
 
-  const auto new_pos = robot_position_from_measurements(measurements);
+  const auto new_pos = weighted_average_position(measurements);
   const auto jump_too_big = (new_pos - estimate.position).norm() > params_.robot_distance_threshold;
   if(visible && estimate.visible && jump_too_big) {
     visible = false;
@@ -224,40 +248,83 @@ void Tracker::update_robot_estimate(
 
   const auto new_vel = ((new_pos - estimate.position) / delta_t).eval();
   const auto new_acc = ((new_vel - estimate.velocity) / delta_t).eval();
-  const auto theta_sum = std::ranges::fold_left(measurements, 0.0,
-      [](const auto & s, const auto & m){
-        return  s + m.theta;
-  });
-  const auto new_theta = theta_sum / measurements.size();
-  const auto new_omega = (new_theta - estimate.theta) / delta_t;
+  const auto new_theta = weighted_average_theta(measurements);
+  const auto new_omega = angles::shortest_angular_distance(estimate.theta, new_theta) / delta_t;
   const auto new_alpha = (new_omega - estimate.omega) / delta_t;
   estimate.visible = true;
   last_seen = now;
   alpha_filter_update(estimate.position, new_pos, params_.robot_alpha);
   alpha_filter_update(estimate.velocity, new_vel, params_.robot_alpha);
   alpha_filter_update(estimate.acceleration, new_acc, params_.robot_alpha);
-  alpha_filter_update(estimate.theta, new_theta, params_.robot_alpha);
+  alpha_filter_angle_update(estimate.theta, new_theta, params_.robot_alpha);
   alpha_filter_update(estimate.omega, new_omega, params_.robot_alpha);
   alpha_filter_update(estimate.alpha, new_alpha, params_.robot_alpha);
-}
-
-Eigen::Vector2d Tracker::robot_position_from_measurements(
-  const std::vector<RobotMeasurement> & measurements)
-{
-  if(measurements.empty()) {
-    return Eigen::Vector2d::Zero();
-  }
-  // TODO(barulicm): lerp in overlaps between cameras
-  const auto pos_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
-      [](const auto & s, const auto & m){
-        return (s + m.position).eval();
-  });
-  return (pos_sum / measurements.size()).eval();
 }
 
 void Tracker::reset_estimate()
 {
   estimate_ = World{};
+}
+
+template<typename MeasurementT>
+Eigen::Vector2d Tracker::weighted_average_position(const std::vector<MeasurementT> & measurements)
+{
+  if(measurements.empty()) {
+    return Eigen::Vector2d::Zero();
+  }
+  const auto weight_sum = std::ranges::fold_left(measurements, 0.0,
+      [](const auto & s, const auto & m){
+        return s + m.weight;
+  });
+  if(weight_sum > 1e-6) {
+    const auto pos_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
+        [](const auto & s, const auto & m) {
+          return (s + (m.weight * m.position)).eval();
+      });
+    return pos_sum / weight_sum;
+  } else {
+    // fall back to unweighted average
+    const auto pos_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
+        [](const auto & s, const auto & m) {
+          return (s + m.position).eval();
+    });
+    return pos_sum / measurements.size();
+  }
+}
+
+double Tracker::weighted_average_theta(const std::vector<RobotMeasurement> & measurements)
+{
+  if(measurements.empty()) {
+    return 0.0;
+  }
+  const auto weight_sum = std::ranges::fold_left(measurements, 0.0,
+      [](const auto & s, const auto & m){
+        return s + m.weight;
+  });
+  if(weight_sum > 1e-6) {
+    const auto dir_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
+        [](const auto & s, const auto & m) {
+          return (s + (m.weight * Eigen::Vector2d{std::cos(m.theta), std::sin(m.theta)})).eval();
+      });
+    const auto dir_avg = dir_sum / weight_sum;
+    if(dir_avg.norm() < 1e-6) {
+      return 0.0;
+    } else {
+      return std::atan2(dir_avg.y(), dir_avg.x());
+    }
+  } else {
+    // fall back to unweighted average
+    const auto dir_sum = std::ranges::fold_left(measurements, Eigen::Vector2d::Zero().eval(),
+        [](const auto & s, const auto & m) {
+          return (s + Eigen::Vector2d{std::cos(m.theta), std::sin(m.theta)}).eval();
+    });
+    const auto dir_avg = dir_sum / measurements.size();
+    if(dir_avg.norm() < 1e-6) {
+      return 0.0;
+    } else {
+      return std::atan2(dir_avg.y(), dir_avg.x());
+    }
+  }
 }
 
 }  // namespace ateam_vision_filter

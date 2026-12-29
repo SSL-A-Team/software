@@ -39,6 +39,19 @@ struct Robot
 
   Eigen::Vector2d acceleration = Eigen::Vector2d::Zero();
   double alpha = 0.0;
+
+  Robot inverted() const
+  {
+    return Robot{
+      visible,
+      position * -1.0,
+      angles::normalize_angle_positive(theta + M_PI),
+      velocity * -1.0,
+      omega,
+      acceleration * -1.0,
+      alpha
+    };
+  }
 };
 
 }  // namespace ateam_vision_filter

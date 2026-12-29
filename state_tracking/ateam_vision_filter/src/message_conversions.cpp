@@ -116,6 +116,8 @@ RobotMeasurement fromMsg(
   robotDetection.position.y() = ros_msg.pose.position.y;
   tf2::fromMsg(ros_msg.pose.orientation, tf2_quat);
   robotDetection.theta = tf2::getYaw(tf2_quat);
+  robotDetection.pixel_position.x() = ros_msg.pixel.x;
+  robotDetection.pixel_position.y() = ros_msg.pixel.y;
   return robotDetection;
 }
 
@@ -127,6 +129,8 @@ BallMeasurement fromMsg(
   ballDetection.record_time = record_time;
   ballDetection.position.x() = ros_msg.pos.x;
   ballDetection.position.y() = ros_msg.pos.y;
+  ballDetection.pixel_position.x() = ros_msg.pixel.x;
+  ballDetection.pixel_position.y() = ros_msg.pixel.y;
   return ballDetection;
 }
 

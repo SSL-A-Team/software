@@ -21,6 +21,8 @@
 #ifndef TYPES__WORLD_HPP_
 #define TYPES__WORLD_HPP_
 
+#include <algorithm>
+
 #include "ball.hpp"
 #include "robot.hpp"
 
@@ -32,6 +34,21 @@ struct World
   Ball ball;
   std::array<Robot, 16> blue_robots;
   std::array<Robot, 16> yellow_robots;
+
+  World inverted() const
+  {
+    World res;
+    res.ball = ball.inverted();
+    std::ranges::transform(blue_robots, res.blue_robots.begin(),
+      [](const auto & r){
+        return r.inverted();
+      });
+    std::ranges::transform(yellow_robots, res.yellow_robots.begin(),
+      [](const auto & r){
+        return r.inverted();
+      });
+    return res;
+  }
 };
 
 }  // namespace ateam_vision_filter

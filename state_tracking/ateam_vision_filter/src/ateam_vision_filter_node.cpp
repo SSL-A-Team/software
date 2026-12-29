@@ -47,6 +47,7 @@ public:
     tracker_(*this),
     publisher_(*this)
   {
+    declare_parameter<int>("camera_blending_margin", 10);
     ssl_vision_subscription_ =
       create_subscription<ssl_league_msgs::msg::VisionWrapper>(
       std::string(Topics::kVisionMessages),
@@ -82,16 +83,20 @@ private:
   void vision_callback(
     const ssl_league_msgs::msg::VisionWrapper::SharedPtr vision_wrapper_msg)
   {
-    if(vision_wrapper_msg->detection.empty()) {
-      return;
+    if(!vision_wrapper_msg->geometry.empty()) {
+      for(const auto & calibration : vision_wrapper_msg->geometry.front().calibration) {
+        auto model = CameraModel::fromCalibrationMessage(calibration);
+        model.margin = get_parameter("camera_blending_margin").as_int();
+        tracker_.set_camera_model(calibration.camera_id, model);
+      }
     }
-    const auto & frame = vision_wrapper_msg->detection.front();
-    auto measurement_frame = message_conversions::fromMsg(frame, std::chrono::steady_clock::now());
-    if(team_side_ == ateam_msgs::msg::FieldInfo::TEAM_SIDE_POS) {
-      measurement_frame.invert();
+    if(!vision_wrapper_msg->detection.empty()) {
+      const auto & frame = vision_wrapper_msg->detection.front();
+      auto measurement_frame = message_conversions::fromMsg(frame,
+          std::chrono::steady_clock::now());
+      measurement_frame.remove_ignored(ignored_side_, team_side_);
+      tracker_.add_frame(measurement_frame);
     }
-    measurement_frame.remove_ignored(ignored_side_);
-    tracker_.add_frame(measurement_frame);
   }
 
   void field_callback(
@@ -110,7 +115,10 @@ private:
     const auto now = std::chrono::steady_clock::now();
     const auto delta_t = std::chrono::duration_cast<std::chrono::duration<double>>(now -
         last_pub_time_).count();
-    const auto world = tracker_.calculate_world(delta_t);
+    auto world = tracker_.calculate_world(delta_t);
+    if(team_side_ == ateam_msgs::msg::FieldInfo::TEAM_SIDE_POS) {
+      world = world.inverted();
+    }
     publisher_.publish(world);
     tracker_.clear_old_measurements();
     last_pub_time_ = now;
