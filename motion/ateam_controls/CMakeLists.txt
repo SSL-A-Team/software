@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.8)
 project(ateam_controls)
 
 find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
 find_package(ateam_game_state REQUIRED)
 find_package(ateam_geometry REQUIRED)
 
@@ -74,5 +75,9 @@ _ament_cmake_export_libraries_register_package_hook()
 list(APPEND _AMENT_EXPORT_LIBRARIES ${CMAKE_INSTALL_PREFIX}/lib/libateam_controls_c.a)
 
 ament_export_include_directories(${CMAKE_INSTALL_PREFIX}/include)
+
+# controls' ROS-free Python analysis package
+ament_python_install_package(ateam_controls_analysis
+  PACKAGE_DIR controls/python/ateam_controls_analysis)
 
 ament_package()

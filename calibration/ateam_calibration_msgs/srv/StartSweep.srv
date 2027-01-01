@@ -1,0 +1,12 @@
+SweepConfig config
+# check the config and return the plan without running anything
+bool dry_run
+---
+bool success
+string reason
+string sweep_id
+uint32 point_count
+uint32 skipped_count
+float64 estimated_duration_s
+# the points in run order (repeats not expanded); status SKIPPED if out of bounds
+TuningPoint[] plan

@@ -1,0 +1,5 @@
+# Republish a saved sweep on the sweep topic.
+string sweep_id
+---
+bool success
+string reason
