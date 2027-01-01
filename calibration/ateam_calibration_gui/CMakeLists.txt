@@ -35,4 +35,11 @@ install(
 )
 install(DIRECTORY launch layouts DESTINATION share/${PROJECT_NAME})
 
+if(BUILD_TESTING)
+  # the extension is an npm project; a local node_modules holds third party files
+  file(GLOB_RECURSE AMENT_LINT_AUTO_FILE_EXCLUDE ${EXT_SRC}/*)
+  find_package(ament_lint_auto REQUIRED)
+  ament_lint_auto_find_test_dependencies()
+endif()
+
 ament_package()
