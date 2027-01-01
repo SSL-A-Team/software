@@ -14,6 +14,9 @@
 
   <depend>ateam_yass_plugins</depend>
   <depend>python3-websockets</depend>
+  <exec_depend>ateam_radio_bridge</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

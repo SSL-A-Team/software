@@ -22,7 +22,9 @@
 #include <atomic>
 #include <chrono>
 #include <cinttypes>
+#include <cstdio>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -34,6 +36,7 @@
 #include <ateam_radio_msgs/conversion.hpp>
 #include <ateam_radio_msgs/version.hpp>
 #include <ateam_common/indexed_topic_helpers.hpp>
+#include <std_msgs/msg/string.hpp>
 
 #include "rnp_packet_helpers.hpp"
 #include "firmware_parameter_server.hpp"
@@ -77,6 +80,10 @@ public:
     create_indexed_publishers<ateam_radio_msgs::msg::LinkStatus>(
       link_status_publishers_, "~/robot_link_status/robot", qos, this);
 
+    // latched: why the robot on the link is being ignored, empty when it isn't
+    error_publisher_ = create_publisher<std_msgs::msg::String>("~/error",
+        rclcpp::QoS(1).transient_local());
+
     last_stats_time_ = std::chrono::steady_clock::now();
     usb_link_ = std::make_unique<UsbLink>(
       declare_parameter<std::string>("usb_port", "/dev/ateam_bench"), get_logger(),
@@ -102,6 +109,9 @@ private:
   std::array<rclcpp::Publisher<ateam_radio_msgs::msg::LinkStatus>::SharedPtr,
     kMaxRobots> link_status_publishers_;
   rclcpp::TimerBase::SharedPtr link_status_timer_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr error_publisher_;
+  std::mutex error_mutex_;  // set from the link thread and the status timer
+  std::string last_error_;
   UsbLink::Stats last_stats_;
   std::chrono::steady_clock::time_point last_stats_time_;
   FirmwareParameterServer firmware_parameter_server_;
@@ -175,6 +185,12 @@ private:
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
         "Packet version hash mismatch. Robot: %x  Local: %x. Ignoring the robot.",
         coms_hash, ateam_radio_msgs::kComsHash);
+      std::array<char, 256> text;
+      std::snprintf(text.data(), text.size(),
+        "Packet version mismatch: the robot is %08x, this workspace is %08x, so the robot is "
+        "ignored. Flash firmware with the same software-communication commit, or rebuild the "
+        "workspace to match.", coms_hash, ateam_radio_msgs::kComsHash);
+      SetError(text.data());
       usb_robot_id_ = -1;
       return;
     }
@@ -184,10 +200,23 @@ private:
       usb_robot_id_ = -1;
       return;
     }
+    SetError("");
     if (usb_robot_id_.exchange(id) != id) {
       RCLCPP_INFO(get_logger(), "Robot %d on %s%s", id, usb_link_->Device().c_str(),
         usb_robot_id_override_ >= 0 ? " (usb_robot_id override)" : "");
     }
+  }
+
+  void SetError(const std::string & error)
+  {
+    const std::lock_guard<std::mutex> lock(error_mutex_);
+    if (error == last_error_) {
+      return;
+    }
+    last_error_ = error;
+    std_msgs::msg::String msg;
+    msg.data = error;
+    error_publisher_->publish(msg);
   }
 
   void PublishLinkStatus()
@@ -195,6 +224,9 @@ private:
     const auto now = std::chrono::steady_clock::now();
     const auto stats = usb_link_->GetStats();
     usb_link_->ResetMaxTimestampStep();
+    if (!stats.port_open) {
+      SetError("");  // whatever was wrong left with the robot
+    }
     const double dt = std::chrono::duration<double>(now - last_stats_time_).count();
 
     ateam_radio_msgs::msg::LinkStatus msg;

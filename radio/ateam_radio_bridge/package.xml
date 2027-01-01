@@ -12,10 +12,12 @@
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
   <depend>ateam_radio_msgs</depend>
   <depend>ateam_msgs</depend>
   <depend>ateam_common</depend>
   <depend>ateam_software_communication</depend>
+  <depend>libboost-dev</depend>
   <depend>tf2_geometry_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
