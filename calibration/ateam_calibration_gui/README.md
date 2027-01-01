@@ -43,7 +43,9 @@ Arguments of `wheel_tuning.launch.py`. The `bench_usb` ones pass through.
 Lichtblick runs from its own profile in `~/.local/state/ateam/lichtblick_wheel_tuning`
 (`$XDG_STATE_HOME/ateam`), rebuilt from this package every launch. Your
 own Lichtblick settings are left alone, and layout changes made in that
-window are not kept: change `layouts/` here instead.
+window are not kept: change `layouts/` here instead. Lichtblick opens its
+left sidebar the first time; close it (press `[`) and it stays closed, since
+the profile's local storage is the one thing kept.
 
 How to run a sweep and read the results: `calibration/ateam_calibration/README.md`.
 
@@ -59,7 +61,11 @@ How to run a sweep and read the results: `calibration/ateam_calibration/README.m
 
     colcon build --packages-up-to ateam_calibration_gui
 
-Needs `npm`. The build runs `npm ci` and the extension's
+`./install_dependencies.bash` at the repo root installs what this needs,
+including Lichtblick. Opening the robot's USB port also needs the udev rule from
+the firmware repo (`util/udev_setup.bash`).
+
+The build runs `npm ci` (which needs network access) and the extension's
 production build, and installs the result. For the panel alone, `npm run
 typecheck` in `extensions/wheel_tuning`.
 

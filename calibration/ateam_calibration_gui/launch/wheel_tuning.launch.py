@@ -29,6 +29,7 @@ panel and layout. Closing Lichtblick stops the launch.
 
 Lichtblick uses its own profile under $XDG_STATE_HOME/ateam, rebuilt every
 launch, so your own settings are untouched and layout changes are not kept.
+Window choices such as a closed sidebar are.
 """
 
 import json
@@ -57,8 +58,23 @@ def profile_dir() -> Path:
 
 
 def build_profile(share: Path, profile: Path) -> None:
-    """Make a fresh Lichtblick home with this package's extensions and layouts."""
-    shutil.rmtree(profile, ignore_errors=True)
+    """
+    Make a fresh Lichtblick home with this package's extensions and layouts.
+
+    Only Lichtblick's local storage is kept between launches: it holds window
+    choices such as whether the sidebar is closed.
+    """
+    # the app's data, under the XDG_CONFIG_HOME set below
+    app = profile / 'config' / 'Lichtblick'
+    shutil.rmtree(profile / 'home', ignore_errors=True)
+    if app.is_dir():
+        for entry in app.iterdir():
+            if entry.name == 'Local Storage':
+                continue
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink()
     suite = profile / 'home' / '.lichtblick-suite'
     for name in EXTENSIONS:
         src = share / 'extensions' / name
@@ -76,7 +92,7 @@ def lichtblick(context):
 
     port = LaunchConfiguration('foxglove_port').perform(context)
     env = dict(os.environ)
-    # a fresh layout store and settings too
+    # its own layout store and settings too
     env['XDG_CONFIG_HOME'] = str(profile / 'config')
     proc = ExecuteProcess(
         cmd=[

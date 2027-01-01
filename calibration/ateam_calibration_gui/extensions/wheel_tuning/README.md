@@ -39,15 +39,20 @@ in the package instead.
    and the wheel will spin). A step base above 0 steps between the base and
    the setpoint instead of from off, and measures the falling step too.
 2. Choose filter lengths and gains: either model phase margin targets (the
-   node computes Kp per filter length) or a Kp grid; PI zeros default to the
-   model's R/L pole.
+   node computes Kp per filter length) or a Kp grid. Both, and the PI zeros,
+   take a list (`45, 55, 65`) or a Python-style range (`30:60:5` is 30 to 55;
+   the stop is excluded). **advanced** holds the
+   step and hold timing, repeats, PI zeros (default: the model's R/L pole),
+   abort limits and model parameters. **Load motor constants** fills the
+   model L and R for a known motor.
 3. **Check plan** dry runs it on the node: the plan table lists every point
    with its fixed point values and model figures, and points outside the
    firmware bounds as skipped.
 4. Tick the confirmation and **Run sweep**. **STOP** is always available and
    puts the bench in mode OFF.
-5. Click result rows to overlay their step responses and spectra; use the
-   lower plot to compare a metric across the sweep.
+5. Click result rows to overlay their step responses and spectra. **all
+   columns** shows every metric; the tabs below compare a metric across the
+   sweep and show the hold spectrum and falling step.
 
 Sweeps save on the node (`~/ateam_calibration/wheel_tuning/*.json`) and can be
 reloaded from **Saved sweeps**.

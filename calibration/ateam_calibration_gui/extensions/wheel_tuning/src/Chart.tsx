@@ -5,6 +5,8 @@
 
 import { ReactElement, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { makeTheme } from "./ui";
+
 export interface Series {
   name: string;
   color: string;
@@ -26,6 +28,8 @@ export interface ChartProps {
   series: Series[];
   xLabel: string;
   yLabel: string;
+  // a second reading of the x axis, shown under each tick and in the readout
+  xSecondary?: (x: number) => number;
   height?: number;
   logX?: boolean;
   logY?: boolean;
@@ -98,7 +102,7 @@ function extent(values: number[], log: boolean): [number, number] {
 }
 
 export function Chart(props: ChartProps): ReactElement {
-  const { series, xLabel, yLabel, title, logX = false, logY = false, dark = false } = props;
+  const { series, xLabel, xSecondary, yLabel, title, logX = false, logY = false, dark = false } = props;
   const height = props.height ?? 220;
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(400);
@@ -120,8 +124,7 @@ export function Chart(props: ChartProps): ReactElement {
     return () => obs.disconnect();
   }, []);
 
-  const fg = dark ? "#ddd" : "#222";
-  const grid = dark ? "#444" : "#ddd";
+  const { fg, grid } = makeTheme(dark);
 
   const { xr, yr } = useMemo(() => {
     const xs = series.flatMap((s) => s.x);
@@ -140,7 +143,7 @@ export function Chart(props: ChartProps): ReactElement {
   }, [series, props.xRange, props.yRange, logX, logY]);
 
   const plotW = Math.max(10, width - MARGIN.left - MARGIN.right);
-  const plotH = Math.max(10, height - MARGIN.top - MARGIN.bottom);
+  const plotH = Math.max(10, height - MARGIN.top - MARGIN.bottom - (xSecondary ? 12 : 0));
   const tx = (v: number) => {
     const [a, b] = logX ? [Math.log10(xr[0]), Math.log10(xr[1])] : xr;
     const u = logX ? Math.log10(v) : v;
@@ -244,7 +247,7 @@ export function Chart(props: ChartProps): ReactElement {
             fontSize={11}
             textAnchor={left ? "end" : "start"}
           >
-            <tspan>{`${xLabel}: ${tickLabel(xv)}`}</tspan>
+            <tspan>{`${xLabel}: ${tickLabel(xv)}${xSecondary ? ` / ${tickLabel(xSecondary(xv))}` : ""}`}</tspan>
             {lines.slice(0, 8).map((l, i) => (
               <tspan key={i} x={left ? hoverX - 6 : hoverX + 6} dy={13}>
                 {l}
@@ -279,6 +282,11 @@ export function Chart(props: ChartProps): ReactElement {
             <text x={tx(t)} y={MARGIN.top + plotH + 14} fill={fg} fontSize={10} textAnchor="middle">
               {tickLabel(t)}
             </text>
+            {xSecondary && (
+              <text x={tx(t)} y={MARGIN.top + plotH + 26} fill={fg} fontSize={10} textAnchor="middle" opacity={0.7}>
+                {tickLabel(xSecondary(t))}
+              </text>
+            )}
           </g>
         ))}
         {yTicks.map((t) => (

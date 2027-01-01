@@ -16,9 +16,10 @@ export const THERMAL_GUARD_ABOVE_MA = 800;
 export const TOPIC_STATUS = "/wheel_tuning/status";
 export const TOPIC_SWEEP = "/wheel_tuning/sweep";
 export const TOPIC_LIVE = "/wheel_tuning/live";
+// why the USB bridge is ignoring the robot (std_msgs/String, empty when it is not)
+export const TOPIC_LINK_ERROR = "/usb_bridge/error";
 export const SRV_START = "/wheel_tuning/start_sweep";
 export const SRV_STOP = "/wheel_tuning/stop";
-export const SRV_PREVIEW = "/wheel_tuning/preview_gains";
 export const SRV_LIST = "/wheel_tuning/list_sweeps";
 export const SRV_LOAD = "/wheel_tuning/load_sweep";
 
@@ -168,15 +169,6 @@ export interface StartSweepResponse {
   plan: TuningPoint[];
 }
 
-export interface PreviewGainsResponse {
-  in_bounds: boolean;
-  reason: string;
-  gains: CurrentLoopGains;
-  model: CurrentLoopModel;
-  kp_quantization_pct: number;
-  ki_quantization_pct: number;
-}
-
 export interface ListSweepsResponse {
   sweep_ids: string[];
   labels: string[];
@@ -194,11 +186,30 @@ export function fmt(v: number | undefined, digits = 1): string {
   return v.toFixed(digits);
 }
 
-/** Parse "30, 40 50" into numbers; NaN entries are dropped. */
+// One past the node's point limit, so an oversized range is still refused by the node.
+const MAX_RANGE_VALUES = 401;
+
+// "start:stop" or "start:stop:step" as Python's range: stop is excluded and step
+// defaults to 1. Decimals are allowed. Anything else gives no values.
+function expandRange(text: string): number[] {
+  const parts = text.split(":").map((p) => (p === "" ? NaN : Number(p)));
+  const [start, stop, step = 1] = parts;
+  if (parts.length > 3 || start === undefined || stop === undefined || step === 0) {
+    return [];
+  }
+  // the tolerance keeps 0.1:0.4:0.1 from including 0.4
+  const count = Math.min(Math.ceil((stop - start) / step - 1e-9), MAX_RANGE_VALUES);
+  if (!Number.isFinite(count) || count <= 0) {
+    return [];
+  }
+  return Array.from({ length: count }, (_, i) => Number((start + i * step).toPrecision(12)));
+}
+
+/** Parse "30, 40 50" or ranges such as "30:60:5" or "0.5:2.5:0.5" into numbers; bad entries are dropped. */
 export function parseList(text: string): number[] {
   return text
     .split(/[\s,;]+/)
     .filter((s) => s.length > 0)
-    .map(Number)
+    .flatMap((s) => (s.includes(":") ? expandRange(s) : [Number(s)]))
     .filter((v) => Number.isFinite(v));
 }
