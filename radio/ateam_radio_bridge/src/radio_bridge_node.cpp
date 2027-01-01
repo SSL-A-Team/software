@@ -84,7 +84,7 @@ public:
       std::bind(&RadioBridgeNode::DiscoveryMessageCallback, this, std::placeholders::_1,
       std::placeholders::_2, std::placeholders::_3, std::placeholders::_4),
       declare_parameter<std::string>("net_interface_address", "")),
-    firmware_parameter_server_(*this, connections_)
+    firmware_parameter_server_(*this, std::bind_front(&RadioBridgeNode::SendParameterPacket, this))
   {
     declare_parameter<bool>("use_hello_source_port", false);
     std::fill(shutdown_requested_.begin(), shutdown_requested_.end(), false);
@@ -718,6 +718,19 @@ private:
           robot_id, packet.header.command_code);
         return;
     }
+  }
+
+  bool SendParameterPacket(const int robot_id, const RadioPacket & packet)
+  {
+    // the connection check timer can close the connection meanwhile
+    const std::lock_guard lock(mutex_);
+    if (robot_id < 0 || robot_id >= static_cast<int>(connections_.size()) || !connections_[robot_id]) {
+      return false;
+    }
+    connections_[robot_id]->send(
+      reinterpret_cast<const uint8_t *>(&packet),
+      GetPacketSize(packet.header.command_code));
+    return true;
   }
 
   void TeamColorChangeCallback(const ateam_common::TeamColor color)

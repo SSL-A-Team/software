@@ -74,6 +74,7 @@ rosidl_generate_interfaces(${MSG_TARGET}
   ${_generated_msgs}
 
   msg/ConnectionStatus.msg
+  msg/LinkStatus.msg
 
   srv/GetFirmwareParameter.srv
   srv/SendRobotPowerRequest.srv
