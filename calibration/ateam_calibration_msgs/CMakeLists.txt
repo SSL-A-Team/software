@@ -16,7 +16,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   msg/TuningPoint.msg
   srv/ListSweeps.srv
   srv/LoadSweep.srv
-  srv/PreviewGains.srv
   srv/StartSweep.srv
   DEPENDENCIES builtin_interfaces
 )

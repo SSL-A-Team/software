@@ -165,10 +165,6 @@ and kI 0..2048) with the reason. It also estimates the run time.
 **Run sweep** stays disabled until the plan matches the current settings and
 the "wheel is clear" box is ticked.
 
-The **gain converter** turns a Kp in V/A and a zero in Hz into the exact
-`MOTOR_CURRENT_PI` values, with the rounding error and the model's crossover
-and phase margin, without running anything.
-
 ### The model
 
 The node models the current loop as the coil (L, R) driven through the
@@ -251,7 +247,7 @@ the folder are left out of the list.
 - **To change the defaults,** edit the `motor_current_pi_constants` block
   and `WHEEL_TORQUE_CURRENT_FILTER_LEN` in
   `motor-controller/bin/wheel-torque/main.c` in the firmware repo. Use the
-  plan table or the gain converter for the exact values. This changes match
+  plan table for the exact values. This changes match
   behaviour, so it needs its own PR. The shared
   `CCM_CURRENT_FILTER_LEN_DEFAULT` (32) also applies to the wheel and
   dribbler images; leave it alone unless you mean to change those too.
@@ -305,7 +301,6 @@ The node runs as `/wheel_tuning`.
 |---|---|---|
 | `~/start_sweep` | `ateam_calibration_msgs/srv/StartSweep` | `{config: SweepConfig, dry_run: bool}`. Returns the plan, point count, skipped count and estimated duration. |
 | `~/stop` | `std_srvs/srv/Trigger` | Stops a running sweep and leaves the bench off. |
-| `~/preview_gains` | `ateam_calibration_msgs/srv/PreviewGains` | The gain converter. |
 | `~/list_sweeps`, `~/load_sweep` | `ateam_calibration_msgs/srv/ListSweeps`, `LoadSweep` | Saved records; loading republishes on `~/sweep`. |
 | `~/status` | `SweepStatus`, 10 Hz | State, phase, progress, whether telemetry is arriving. |
 | `~/sweep` | `SweepResult`, latched | The current or last loaded sweep, republished after each point. |

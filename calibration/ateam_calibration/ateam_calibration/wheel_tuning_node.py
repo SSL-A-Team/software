@@ -32,9 +32,8 @@ import os
 import threading
 import time
 
-from ateam_calibration_msgs.msg import CurrentLoopModel, LiveTrace, SweepResult, SweepStatus
-from ateam_calibration_msgs.srv import ListSweeps, LoadSweep, PreviewGains, StartSweep
-from ateam_controls_analysis import current_loop as cl
+from ateam_calibration_msgs.msg import LiveTrace, SweepResult, SweepStatus
+from ateam_calibration_msgs.srv import ListSweeps, LoadSweep, StartSweep
 from ateam_controls_analysis import step_analysis as sa
 import numpy as np
 import rclpy
@@ -80,8 +79,6 @@ class WheelTuningNode(Node):
         self.create_service(StartSweep, '~/start_sweep', self._srv_start,
                             callback_group=service_group)
         self.create_service(Trigger, '~/stop', self._srv_stop, callback_group=service_group)
-        self.create_service(PreviewGains, '~/preview_gains', self._srv_preview,
-                            callback_group=service_group)
         self.create_service(ListSweeps, '~/list_sweeps', self._srv_list,
                             callback_group=service_group)
         self.create_service(LoadSweep, '~/load_sweep', self._srv_load,
@@ -162,27 +159,6 @@ class WheelTuningNode(Node):
         self.bench.mode_off_async(self.sweep.cfg.robot_id if running else self.bench.link_robot)
         resp.success = True
         resp.message = 'stopping' if running else 'not running; sent mode OFF'
-        return resp
-
-    def _srv_preview(self, req, resp):
-        values = (req.kp_v_per_a, req.pi_zero_hz, req.ilim_v, req.anti_jitter_ma,
-                  req.model_inductance_mh, req.model_resistance_ohm)
-        if not all(math.isfinite(v) for v in values):
-            resp.in_bounds = False
-            resp.reason = 'a value is not a number'
-            return resp
-        model = sweep.model_from(req.model_inductance_mh, req.model_resistance_ohm)
-        n = req.filter_len if req.filter_len else cl.FILTER_LEN_DEFAULT
-        raw = cl.gains_from(req.kp_v_per_a, req.pi_zero_hz, n, model, req.ilim_v,
-                            req.anti_jitter_ma)
-        resp.reason = raw.bounds_error()
-        resp.in_bounds = not resp.reason
-        resp.gains = sweep.gains_msg(raw)
-        resp.model = CurrentLoopModel(**model.evaluate(raw))
-        zero = req.pi_zero_hz if req.pi_zero_hz > 0 else model.plant_pole_hz
-        resp.kp_quantization_pct = cl.quantization_pct(req.kp_v_per_a, resp.gains.kp_v_per_a)
-        resp.ki_quantization_pct = cl.quantization_pct(
-            req.kp_v_per_a * 2 * math.pi * zero, resp.gains.ki_v_per_as)
         return resp
 
     def _srv_list(self, req, resp):
