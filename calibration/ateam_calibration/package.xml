@@ -4,7 +4,7 @@
   <name>ateam_calibration</name>
   <version>0.0.0</version>
   <description>Bench and field calibration nodes. First: the wheel current loop tuning sweep.</description>
-  <maintainer email="noreply@ateam.invalid">A-Team</maintainer>
+  <maintainer email="guyfleeman@gmail.com">Will Stuckey</maintainer>
   <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
@@ -17,6 +17,9 @@
   <exec_depend>ateam_controls</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
 
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
   <test_depend>ament_index_python</test_depend>
   <test_depend>ateam_software_communication</test_depend>
